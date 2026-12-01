@@ -1,126 +1,180 @@
-import React, { useContext, useState } from 'react';
-import { Search, ArrowLeft, MessageSquare, ClipboardList, AlertTriangle, Activity, Trash2, CheckCircle, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import Sidebar from './Sidebar';
-import { AuthContext } from './App';
-import { NotificationContext } from './NotificationContext';
-import NotificationBell from './NotificationBell';
+import React, { useState } from "react";
+import { Activity, AlertTriangle, Check, CheckCircle2, ClipboardList, MessageSquare, Trash2 } from "lucide-react";
+import { useNotifications } from "./NotificationContext";
+import Sidebar from "./Sidebar";
+import ConfirmDialog from "./components/ConfirmDialog";
+import PageHeader from "./components/PageHeader";
 
 export default function InboxPage() {
-  const navigate = useNavigate();
-  const { user } = useContext(AuthContext);
-  const username = user?.username || "user";
-  const avatarUrl = user?.profile_picture_url || "";
-  const userInitial = username[0]?.toUpperCase() || "U";
+  const { notifications, unreadCount, markAsRead, deleteNotif, clearAll } = useNotifications();
 
-  const [filter, setFilter] = useState('All');
-  const { notifications, markAsRead, deleteNotif, clearAll } = useContext(NotificationContext);
+  const [filter, setFilter] = useState<"all" | "unread" | "alert">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
-  const getIconForType = (type: string, color: string, bgColor: string) => {
-    switch (type) {
-      case 'message': return <MessageSquare size={20} />;
-      case 'task': return <ClipboardList size={20} />;
-      case 'alert': return <AlertTriangle size={20} />;
-      default: return <Activity size={20} />;
+  const filtered = notifications.filter((n) => {
+    if (filter === "unread" && n.read) return false;
+    if (filter === "alert" && n.type !== "alert") return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      return (
+        n.title.toLowerCase().includes(q) ||
+        n.text.toLowerCase().includes(q) ||
+        n.rawType.toLowerCase().includes(q)
+      );
     }
-  };
-
-  const filteredNotifications = notifications.filter(n => {
-    if (filter === 'Unread') return !n.read;
-    if (filter === 'Alerts') return n.type === 'alert';
     return true;
   });
 
+  const getIcon = (type: string) => {
+    switch (type) {
+      case "message":
+        return <MessageSquare size={18} aria-hidden="true" />;
+      case "task":
+        return <ClipboardList size={18} aria-hidden="true" />;
+      case "alert":
+        return <AlertTriangle size={18} aria-hidden="true" />;
+      default:
+        return <Activity size={18} aria-hidden="true" />;
+    }
+  };
+
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
-      
-      {/* Sidebar */}
+    <div className="flex h-screen bg-gray-50 overflow-hidden relative">
       <Sidebar />
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-y-auto p-8">
-        
-        {/* Header */}
-        <div className="flex justify-between items-center mb-8">
-          <div className="flex items-center gap-4">
-            <button onClick={() => navigate('/dashboard')} className="p-2 bg-white rounded-full shadow-sm text-indigo-500 hover:bg-gray-50 transition-colors">
-              <ArrowLeft size={20} />
-            </button>
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Inbox & Notifications</h1>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="bg-white px-4 py-2 rounded-full shadow-sm flex items-center border border-gray-100">
-              <Search size={20} className="text-gray-400 mr-2" />
-              <input type="text" placeholder="Search..." className="outline-none text-sm text-gray-600 bg-transparent" />
+      <main className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <PageHeader
+          title={
+            <div className="flex items-center gap-3">
+              <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
+                Inbox &amp; Alerts
+              </h1>
+              {unreadCount > 0 && (
+                <span className="bg-red-100 text-red-700 text-xs font-extrabold px-3 py-1 rounded-full">
+                  {unreadCount} Unread
+                </span>
+              )}
             </div>
-            <NotificationBell />
-            <div 
-              onClick={() => navigate('/settings')} 
-              className="w-10 h-10 rounded-full bg-amber-500 flex items-center justify-center text-white font-bold cursor-pointer"
-            >
-              {avatarUrl ? <img src={avatarUrl} alt="avatar" className="w-full h-full rounded-full object-cover" /> : userInitial}
-            </div>
-          </div>
-        </div>
+          }
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search notifications..."
+        />
 
-        {/* Content */}
-        <div className="max-w-3xl">
-          {/* Controls */}
-          <div className="flex justify-between items-center mb-4">
-            <div className="flex gap-2 bg-white p-1 rounded-lg border border-gray-100">
-              {['All', 'Unread', 'Alerts'].map(f => (
-                <button
-                  key={f}
-                  onClick={() => setFilter(f)}
-                  className={`px-4 py-1.5 rounded-md text-sm font-bold transition-all ${filter === f ? 'bg-indigo-50 text-indigo-600' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-            {notifications.length > 0 && (
-              <button onClick={clearAll} className="text-sm font-bold text-gray-400 hover:text-red-500 transition-colors flex items-center gap-1">
-                <Trash2 size={16} /> Clear All
+        {/* Filter Bar */}
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
+          <div className="flex gap-2 bg-white p-1.5 rounded-2xl border border-gray-200 shadow-xs">
+            {(
+              [
+                { key: "all", label: "All" },
+                { key: "unread", label: "Unread" },
+                { key: "alert", label: "Alerts" },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilter(tab.key)}
+                className={`px-4 py-1.5 rounded-xl text-sm font-bold transition-colors ${
+                  filter === tab.key
+                    ? "bg-indigo-600 text-white"
+                    : "text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                {tab.label}
               </button>
-            )}
+            ))}
           </div>
 
-          <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-            {filteredNotifications.length === 0 ? (
-              <div className="p-10 text-center text-gray-500 font-medium">No notifications in this view.</div>
-            ) : (
-              <ul className="divide-y divide-gray-100">
-                {filteredNotifications.map((notif) => (
-                  <li key={notif.id} className={`p-6 hover:bg-gray-50 transition-colors flex items-start gap-4 relative group ${notif.read ? 'opacity-70' : 'bg-blue-50/20'}`}>
-                    {!notif.read && <div className="absolute left-0 top-0 bottom-0 w-1 bg-indigo-500"></div>}
-                    <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${notif.bgColor} ${notif.color}`}>
-                      {notif.icon || getIconForType(notif.type, notif.color || '', notif.bgColor || '')}
-                    </div>
-                    <div className="flex-1">
-                      <h3 className={`text-base text-gray-900 mb-1 ${notif.read ? 'font-semibold' : 'font-bold'}`}>{notif.title}</h3>
-                      <p className="text-sm text-gray-600 mb-2">{notif.text}</p>
-                      <span className="text-xs font-semibold text-gray-400">{notif.time}</span>
-                    </div>
-                    
-                    {/* Actions */}
-                    <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {!notif.read && (
-                        <button onClick={() => markAsRead(notif.id)} className="p-2 text-gray-400 hover:text-emerald-500 hover:bg-emerald-50 rounded-lg transition-colors" title="Mark as Read">
-                          <CheckCircle size={18} />
-                        </button>
-                      )}
-                      <button onClick={() => deleteNotif(notif.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
-                        <X size={18} />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          {notifications.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(true)}
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl transition-colors"
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              Clear All
+            </button>
+          )}
         </div>
 
-      </div>
+        {/* Notifications List */}
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-xs flex-1 overflow-y-auto p-4 sm:p-6">
+          {filtered.length === 0 ? (
+            <div className="py-16 text-center text-gray-500 font-medium">
+              <CheckCircle2 size={42} className="mx-auto text-emerald-300 mb-3" aria-hidden="true" />
+              {searchQuery ? "No notifications match your search." : "You're all caught up!"}
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {filtered.map((notif) => (
+                <li
+                  key={notif.id}
+                  className={`p-4 rounded-2xl flex items-start justify-between gap-4 transition-colors ${
+                    notif.read ? "opacity-75 hover:bg-gray-50" : "bg-indigo-50/30 hover:bg-indigo-50/50"
+                  }`}
+                >
+                  <div className="flex items-start gap-4 min-w-0">
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${notif.bgColor} ${notif.color}`}
+                    >
+                      {getIcon(notif.type)}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-gray-900">{notif.title}</h3>
+                        {!notif.read && (
+                          <span className="w-2 h-2 rounded-full bg-indigo-600" aria-label="Unread" />
+                        )}
+                      </div>
+                      <p className="text-sm text-gray-600 mt-0.5">{notif.text}</p>
+                      <span className="text-xs font-semibold text-gray-400 mt-1 block">
+                        {notif.time}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!notif.read && (
+                      <button
+                        type="button"
+                        onClick={() => void markAsRead(notif.id)}
+                        aria-label={`Mark "${notif.title}" as read`}
+                        className="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full"
+                        title="Mark as read"
+                      >
+                        <Check size={16} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void deleteNotif(notif.id)}
+                      aria-label={`Dismiss "${notif.title}"`}
+                      className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-full"
+                      title="Dismiss"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </main>
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="Clear All Notifications"
+        description="Dismiss all current alerts and notifications?"
+        confirmLabel="Clear All"
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          void clearAll();
+        }}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </div>
   );
 }

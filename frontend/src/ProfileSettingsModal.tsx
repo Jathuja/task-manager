@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import axios from 'axios';
-import { X, Eye, EyeOff, Save, ShieldAlert, CheckCircle2 } from 'lucide-react';
-
-const API_URL = "http://127.0.0.1:8000";
+import React, { useEffect, useState } from "react";
+import { Alert, Dialog, DialogContent, DialogTitle, IconButton } from "@mui/material";
+import { X } from "lucide-react";
+import { useAuth } from "./AuthContext";
+import { userApi } from "./api/services";
+import { useToast } from "./context/ToastContext";
+import { extractErrorMessage } from "./utils/errors";
 
 interface ProfileSettingsModalProps {
   open: boolean;
@@ -10,139 +12,132 @@ interface ProfileSettingsModalProps {
 }
 
 export default function ProfileSettingsModal({ open, onClose }: ProfileSettingsModalProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const { user, updateLocalUser } = useAuth();
+  const { showSuccess } = useToast();
 
-  if (!open) return null;
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [oldPassword, setOldPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleUpdate = async () => {
-    setLoading(true);
-    setSuccessMsg('');
-    setErrorMsg('');
-    
+  useEffect(() => {
+    if (open && user) {
+      setFullName(user.full_name || "");
+      setEmail(user.email || "");
+      setOldPassword("");
+      setErrorMsg(null);
+    }
+  }, [open, user]);
+
+  const emailChanged = email.trim().toLowerCase() !== (user?.email || "").toLowerCase();
+  const isGoogleOnly = user?.auth_provider === "google";
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setErrorMsg(null);
+
+    if (emailChanged && !isGoogleOnly && !oldPassword) {
+      setErrorMsg("Current password is required to change email.");
+      return;
+    }
+
+    setSaving(true);
     try {
-      const updateData: any = {};
-      if (email.trim()) updateData.email = email.trim();
-      if (password) updateData.password = password;
-
-      if (Object.keys(updateData).length === 0) {
-        setErrorMsg("Please fill at least one field to update.");
-        setLoading(false);
-        return;
-      }
-
-      await axios.put(`${API_URL}/users/update`, updateData, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      const updated = await userApi.updateMe({
+        full_name: fullName.trim() || null,
+        ...(emailChanged
+          ? {
+              email: email.trim().toLowerCase(),
+              ...(isGoogleOnly ? {} : { old_password: oldPassword }),
+            }
+          : {}),
       });
-      
-      setSuccessMsg("Profile updated successfully!");
-      setEmail('');
-      setPassword('');
-      
-      setTimeout(() => {
-        setSuccessMsg('');
-        onClose();
-      }, 2000);
-      
-    } catch (err: any) {
-      setErrorMsg(err.response?.data?.detail || "Failed to update profile.");
+      updateLocalUser(updated);
+      showSuccess(emailChanged ? "Profile updated. Verify your new email." : "Profile updated.");
+      onClose();
+    } catch (err) {
+      setErrorMsg(extractErrorMessage(err, "Failed to update profile."));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Header */}
-        <div className="bg-gray-50 p-6 relative border-b border-gray-100">
-          <button 
-            onClick={onClose}
-            className="absolute top-4 right-4 p-2 text-gray-400 hover:bg-gray-200 hover:text-gray-700 rounded-full transition-colors"
-          >
-            <X size={20} />
-          </button>
-          
-          <h2 className="text-xl font-bold text-gray-900">Profile Settings</h2>
-          <p className="text-sm font-medium text-gray-500 mt-1">Update your email or password</p>
-        </div>
-
-        {/* Content */}
-        <div className="p-6">
-          
-          {successMsg && (
-            <div className="flex items-center gap-3 p-4 mb-6 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-100">
-              <CheckCircle2 size={20} className="text-emerald-500" />
-              <p className="text-sm font-bold">{successMsg}</p>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="flex items-center gap-3 p-4 mb-6 bg-red-50 text-red-700 rounded-xl border border-red-100">
-              <ShieldAlert size={20} className="text-red-500" />
-              <p className="text-sm font-bold">{errorMsg}</p>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-5">
-            {/* Email */}
+    <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 800 }}>
+        <span>Edit Profile</span>
+        <IconButton onClick={onClose} disabled={saving} aria-label="Close modal" size="small">
+          <X size={18} />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent>
+        {errorMsg && (
+          <Alert severity="error" sx={{ mb: 2, borderRadius: "10px" }}>
+            {errorMsg}
+          </Alert>
+        )}
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-1">
+          <div>
+            <label htmlFor="modal-fullname" className="block text-sm font-bold text-gray-700 mb-1">
+              Full Name
+            </label>
+            <input
+              id="modal-fullname"
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="modal-email" className="block text-sm font-bold text-gray-700 mb-1">
+              Email
+            </label>
+            <input
+              id="modal-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+            />
+          </div>
+          {emailChanged && !isGoogleOnly && (
             <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">New Email Address</label>
+              <label htmlFor="modal-email-pw" className="block text-sm font-bold text-gray-700 mb-1">
+                Current Password
+              </label>
               <input
-                type="email"
-                placeholder="Enter new email..."
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all text-sm font-medium"
+                id="modal-email-pw"
+                type="password"
+                required
+                value={oldPassword}
+                onChange={(e) => setOldPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
               />
             </div>
-
-            {/* Password */}
-            <div>
-              <label className="block text-sm font-bold text-gray-700 mb-2">New Password</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Enter new password..."
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all text-sm font-medium pr-12"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 transition-colors"
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="px-4 py-2 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {saving ? "Saving..." : "Save"}
+            </button>
           </div>
-        </div>
-        
-        {/* Actions */}
-        <div className="p-6 pt-0 flex justify-end gap-3 bg-white">
-          <button
-            onClick={onClose}
-            className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-100 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleUpdate}
-            disabled={loading}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-indigo-500 hover:bg-indigo-600 shadow-lg shadow-indigo-500/30 transition-all disabled:opacity-50 disabled:shadow-none"
-          >
-            <Save size={18} />
-            {loading ? 'Saving...' : 'Save Changes'}
-          </button>
-        </div>
-      </div>
-    </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

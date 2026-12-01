@@ -1,144 +1,136 @@
-import React, { useState } from 'react';
-import { 
-  Dialog, DialogTitle, DialogContent, DialogActions, 
-  Button, TextField, Box, Typography, IconButton, InputAdornment
-} from '@mui/material';
-import { Close, Visibility, VisibilityOff, Save } from '@mui/icons-material';
-import axios from 'axios';
+import React, { useEffect, useState } from "react";
+import { Alert, Dialog, DialogContent, DialogTitle, IconButton } from "@mui/material";
+import { X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "./AuthContext";
+import { userApi } from "./api/services";
+import { useToast } from "./context/ToastContext";
+import { extractErrorMessage } from "./utils/errors";
 
-const API_URL = "http://127.0.0.1:8000";
+interface ChangePasswordModalProps {
+  open: boolean;
+  onClose: () => void;
+}
 
-export default function ChangePasswordModal({ open, onClose }) {
-  const [oldPassword, setOldPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [showOldPassword, setShowOldPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+export default function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps) {
+  const { logout } = useAuth();
+  const { showSuccess } = useToast();
+  const navigate = useNavigate();
 
-  const handleUpdate = async () => {
-    if (!oldPassword || !newPassword) {
-      setErrorMsg("Both Old and New Password are required.");
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setErrorMsg(null);
+    }
+  }, [open]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setErrorMsg("Password must be 8-128 characters with at least one letter and one digit.");
       return;
     }
-    
-    setLoading(true);
-    setSuccessMsg('');
-    setErrorMsg('');
-    
-    try {
-      const updateData = {
-        old_password: oldPassword,
-        password: newPassword
-      };
+    if (newPassword !== confirmPassword) {
+      setErrorMsg("New passwords do not match.");
+      return;
+    }
 
-      await axios.put(`${API_URL}/users/update`, updateData, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-      });
-      
-      setSuccessMsg("Password changed successfully!");
-      setOldPassword('');
-      setNewPassword('');
-      
-      setTimeout(() => {
-        setSuccessMsg('');
-        onClose();
-      }, 2000);
-      
+    setSaving(true);
+    try {
+      await userApi.updateMe({ old_password: oldPassword, password: newPassword });
+      showSuccess("Password changed. Please sign in again.");
+      onClose();
+      await logout();
+      navigate("/login", { replace: true });
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || "Failed to update password.");
+      setErrorMsg(extractErrorMessage(err, "Failed to change password."));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '24px', p: 1 } }}>
-      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
-        <Typography variant="h5" fontWeight="800" color="#111827">Change Password</Typography>
-        <IconButton onClick={onClose} size="small" sx={{ color: '#9CA3AF' }}>
-          <Close />
+    <Dialog open={open} onClose={saving ? undefined : onClose} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 800 }}>
+        <span>Change Password</span>
+        <IconButton onClick={onClose} disabled={saving} aria-label="Close modal" size="small">
+          <X size={18} />
         </IconButton>
       </DialogTitle>
-      
       <DialogContent>
-        <Typography variant="body2" color="#6B7280" mb={3}>
-          Please enter your old password to set a new password.
-        </Typography>
-
-        {successMsg && (
-          <Box p={2} mb={3} bgcolor="#D1FAE5" color="#065F46" borderRadius="12px">
-            <Typography variant="body2" fontWeight="600">{successMsg}</Typography>
-          </Box>
-        )}
-
         {errorMsg && (
-          <Box p={2} mb={3} bgcolor="#FEE2E2" color="#991B1B" borderRadius="12px">
-            <Typography variant="body2" fontWeight="600">{errorMsg}</Typography>
-          </Box>
+          <Alert severity="error" sx={{ mb: 2, borderRadius: "10px" }}>
+            {errorMsg}
+          </Alert>
         )}
-
-        <Box display="flex" flexDirection="column" gap={3}>
-          <TextField
-            label="Old Password"
-            type={showOldPassword ? 'text' : 'password'}
-            value={oldPassword}
-            onChange={(e) => setOldPassword(e.target.value)}
-            fullWidth
-            InputProps={{
-              sx: { borderRadius: '12px', bgcolor: '#F9FAFB', '& fieldset': { borderColor: '#E5E7EB' } },
-              endAdornment: (
-                <InputAdornment position="end">
-                  <IconButton onClick={() => setShowOldPassword(!showOldPassword)} edge="end" sx={{ color: '#9CA3AF' }}>
-                    {showOldPassword ? <VisibilityOff /> : <Visibility />}
-                  </IconButton>
-                </InputAdornment>
-              )
-            }}
-          />
-          
-          <TextField
-            label="New Password"
-            type={showNewPassword ? 'text' : 'password'}
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            fullWidth
-            InputProps={{
-              sx: { borderRadius: '12px', bgcolor: '#F9FAFB', '& fieldset': { borderColor: '#E5E7EB' } },
-              endAdornment: (
-                <InputAdornment position="end">
-                  <IconButton onClick={() => setShowNewPassword(!showNewPassword)} edge="end" sx={{ color: '#9CA3AF' }}>
-                    {showNewPassword ? <VisibilityOff /> : <Visibility />}
-                  </IconButton>
-                </InputAdornment>
-              )
-            }}
-          />
-        </Box>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-1">
+          <div>
+            <label htmlFor="cpw-old" className="block text-sm font-bold text-gray-700 mb-1">
+              Current Password
+            </label>
+            <input
+              id="cpw-old"
+              type="password"
+              required
+              value={oldPassword}
+              onChange={(e) => setOldPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="cpw-new" className="block text-sm font-bold text-gray-700 mb-1">
+              New Password
+            </label>
+            <input
+              id="cpw-new"
+              type="password"
+              required
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="cpw-confirm" className="block text-sm font-bold text-gray-700 mb-1">
+              Confirm Password
+            </label>
+            <input
+              id="cpw-confirm"
+              type="password"
+              required
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="px-4 py-2 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {saving ? "Updating..." : "Update Password"}
+            </button>
+          </div>
+        </form>
       </DialogContent>
-      
-      <DialogActions sx={{ px: 3, pb: 3, pt: 1 }}>
-        <Button onClick={onClose} sx={{ color: '#6B7280', fontWeight: 600, textTransform: 'none' }}>
-          Cancel
-        </Button>
-        <Button 
-          variant="contained" 
-          onClick={handleUpdate} 
-          disabled={loading}
-          startIcon={<Save />}
-          sx={{ 
-            bgcolor: '#6366F1', 
-            borderRadius: '12px', 
-            px: 3,
-            '&:hover': { bgcolor: '#4F46E5' },
-            textTransform: 'none',
-            fontWeight: 600,
-          }}
-        >
-          {loading ? 'Saving...' : 'Save Password'}
-        </Button>
-      </DialogActions>
     </Dialog>
   );
 }
