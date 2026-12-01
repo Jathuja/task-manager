@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from core.config import Settings
 from core.database import DatabaseManager, get_db_manager
@@ -41,10 +41,13 @@ async def get_alerts(
     summary="Issue a short-lived single-use WebSocket authentication ticket",
 )
 async def create_ws_ticket(
+    response: Response,
     current_user: dict = Depends(get_current_user),
     db: DatabaseManager = Depends(get_db_manager),
     settings: Settings = Depends(get_app_settings),
 ) -> WsTicketResponse:
+    response.headers["Cache-Control"] = "no-store, no-cache, max-age=0, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
     ticket = await _create_auth_token(
         db,
         purpose="ws_ticket",

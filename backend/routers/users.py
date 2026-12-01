@@ -162,23 +162,6 @@ async def update_user(
                 )
             update_fields["profile_picture_url"] = f"{settings.public_base_url}/uploads/{managed_name}"
 
-    if pending_email_to_send is not None:
-        raw_token = await _create_auth_token(
-            db,
-            purpose="email_change",
-            user_id=user_id_str,
-            expires_delta=timedelta(hours=settings.email_verification_token_expire_hours),
-            metadata={"target_email": pending_email_to_send},
-            invalidate_prior_for_user=True,
-        )
-        verify_link = f"{settings.frontend_url}/verify-email?token={raw_token}"
-        await email_service.send_verification_email(
-            to_email=pending_email_to_send,
-            username=db_user["username"],
-            verify_link=verify_link,
-            expires_hours=settings.email_verification_token_expire_hours,
-        )
-
     updated_user = db_user
     if update_fields or password_changed:
         now = utcnow()
@@ -211,6 +194,30 @@ async def update_user(
         if res_doc is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
         updated_user = res_doc
+
+        if pending_email_to_send is not None:
+            try:
+                raw_token = await _create_auth_token(
+                    db,
+                    purpose="email_change",
+                    user_id=user_id_str,
+                    expires_delta=timedelta(hours=settings.email_verification_token_expire_hours),
+                    metadata={"target_email": pending_email_to_send},
+                    invalidate_prior_for_user=True,
+                )
+                verify_link = f"{settings.frontend_url}/verify-email?token={raw_token}"
+                await email_service.send_verification_email(
+                    to_email=pending_email_to_send,
+                    username=db_user["username"],
+                    verify_link=verify_link,
+                    expires_hours=settings.email_verification_token_expire_hours,
+                )
+            except Exception:
+                await db.users.update_one(
+                    {"_id": user_id},
+                    {"$set": {"pending_email": db_user.get("pending_email")}},
+                )
+                raise
 
         if password_changed:
             await ws_manager.close_user_connections(

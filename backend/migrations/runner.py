@@ -40,6 +40,7 @@ class MigrationReport:
     alerts_updated: int = 0
     duplicate_usernames: list[str] = field(default_factory=list)
     duplicate_emails: list[str] = field(default_factory=list)
+    duplicate_pending_emails: list[str] = field(default_factory=list)
     duplicate_google_ids: list[str] = field(default_factory=list)
     duplicate_task_keys: list[dict[str, Any]] = field(default_factory=list)
     orphaned_tasks: list[dict[str, Any]] = field(default_factory=list)
@@ -52,6 +53,7 @@ class MigrationReport:
         return bool(
             self.duplicate_usernames
             or self.duplicate_emails
+            or self.duplicate_pending_emails
             or self.duplicate_google_ids
             or self.duplicate_task_keys
         )
@@ -71,6 +73,7 @@ class MigrationReport:
             "conflicts": {
                 "duplicate_usernames": self.duplicate_usernames,
                 "duplicate_emails": self.duplicate_emails,
+                "duplicate_pending_emails": self.duplicate_pending_emails,
                 "duplicate_google_ids": self.duplicate_google_ids,
                 "duplicate_task_keys": self.duplicate_task_keys,
                 "duplicate_alert_keys": self.duplicate_alert_keys,
@@ -95,6 +98,7 @@ async def run_migration(db: DatabaseManager, *, dry_run: bool = False) -> Migrat
     users = await db.users.find({}).to_list(length=None)
     by_username: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_email: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    by_pending_email: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_google_id: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
     for u in users:
@@ -104,12 +108,16 @@ async def run_migration(db: DatabaseManager, *, dry_run: bool = False) -> Migrat
         email = str(u.get("email", "")).strip().lower()
         if email:
             by_email[email].append(u)
+        pending_email = u.get("pending_email")
+        if isinstance(pending_email, str) and pending_email.strip():
+            by_pending_email[pending_email.strip().lower()].append(u)
         gid = u.get("google_id")
         if isinstance(gid, str) and gid.strip():
             by_google_id[gid.strip()].append(u)
 
     report.duplicate_usernames = sorted(k for k, v in by_username.items() if len(v) > 1)
     report.duplicate_emails = sorted(k for k, v in by_email.items() if len(v) > 1)
+    report.duplicate_pending_emails = sorted(k for k, v in by_pending_email.items() if len(v) > 1)
     report.duplicate_google_ids = sorted(k for k, v in by_google_id.items() if len(v) > 1)
 
     dup_email_set = set(report.duplicate_emails)

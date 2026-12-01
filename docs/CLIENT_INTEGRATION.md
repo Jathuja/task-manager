@@ -11,10 +11,10 @@ This document details the backend API contracts preserved for React (`frontend/`
 The following security fixes intentionally reject insecure legacy flows and **will require corresponding frontend/mobile updates** before those flows work end-to-end:
 
 ### 1.1 Email Verification Required Before Login (New Accounts)
-- **Backend behavior:** `POST /register` creates accounts with `email_verified: false` and sends a verification email containing `{FRONTEND_URL}/verify-email?token=<token>`. `POST /login` returns `403 Forbidden` until email ownership is verified via `POST /auth/verify-email` or `GET /auth/verify-email?token=...`.
+- **Backend behavior:** `POST /register` creates accounts with `email_verified: false` and sends a verification email containing `{FRONTEND_URL}/verify-email?token=<token>`. `POST /login` returns `403 Forbidden` until email ownership is verified via `POST /auth/verify-email`. `GET /auth/verify-email?token=...` safely redirects to `{FRONTEND_URL}/verify-email?token=...` **without** consuming the single-use token so automated email link scanners/prefetchers cannot burn verification links.
 - *(Existing legacy users migrated with `legacy_unverified: true` can still log in without lockout while `email_verified` remains `false`.)*
 - **Required React changes:**
-  - Add `/verify-email` route handling `token` query param and calling `POST /auth/verify-email` with `{ token }`.
+  - Add `/verify-email` route handling `token` query param and requiring an interactive `POST /auth/verify-email` confirmation with `{ token }`.
   - Update `Register.tsx` to instruct the user to check their email (instead of immediately expecting login to succeed) and add a "Resend verification email" UI calling `POST /auth/resend-verification` (`{ email }`).
 - **Required Flutter changes:**
   - Update `AuthProvider.register()` (`mobile/lib/providers/auth_provider.dart`) so it does **not** immediately call `login(username, password)` after `register()`; instead navigate to a verification-pending screen with resend support (`POST /auth/resend-verification`).
@@ -28,10 +28,11 @@ The following security fixes intentionally reject insecure legacy flows and **wi
   - `POST /auth/google/configure` (previously wrote secrets directly to `.env` without auth) — **removed**.
   - `GET /auth/google/demo` (previously allowed unauthenticated login) — **removed**.
 - **Updated web OAuth callback contract:**
-  - `GET /auth/google/callback` no longer exposes JWTs in redirect URLs (`?token=...`). It now redirects to `{FRONTEND_URL}/auth/callback?code=<single_use_handoff_code>` (or `{FRONTEND_URL}/login?error=...`).
+  - `GET /auth/google/login` sets an `HttpOnly` `plannex_oauth_tx` transaction cookie (`path=/auth/google`) and binds `state` + handoff `code` to that browser session.
+  - `GET /auth/google/callback` no longer exposes JWTs in redirect URLs (`?token=...`). It validates `plannex_oauth_tx` and redirects to `{FRONTEND_URL}/auth/callback?code=<single_use_handoff_code>` (or `{FRONTEND_URL}/login?error=...`).
 - **Required React changes:**
   - Remove `GoogleConfigModal.tsx` and `/auth/google/configure` / `/auth/google/demo` calls in `Login.tsx` and `Register.tsx`.
-  - Update `AuthCallback.tsx` to read `code` from query params and `POST /auth/google/exchange` with `{ code }` to receive `{ access_token, refresh_token, expires_in }`.
+  - Update `AuthCallback.tsx` to read `code` from query params and `POST /auth/google/exchange` with `{ code }` (sending credentials/`withCredentials: true` and `X-Auth-Transport: cookie` so `plannex_oauth_tx` and `plannex_refresh_token` cookies apply cleanly and `refresh_token` stays out of JSON responses).
 - **Required Flutter changes:**
   - Integrate `google_sign_in` on mobile and send the resulting Google ID token to `POST /auth/google/mobile` (`{ "id_token": "<google_id_token>" }`) with `GOOGLE_MOBILE_CLIENT_IDS` configured on the backend.
 
@@ -65,12 +66,12 @@ The following security fixes intentionally reject insecure legacy flows and **wi
 | Endpoint | Compatibility & Changes |
 |---|---|
 | `POST /register` | Returns `201 Created` (compatible with Axios & Dart `2xx`). Duplicate username/email returns `409`. |
-| `POST /login` | Form-encoded `username` & `password`. Returns `{ access_token, token_type, refresh_token, expires_in }`. |
-| `POST /auth/refresh` | **New.** Accepts `{ refresh_token }` (or `HttpOnly` cookie `plannex_refresh_token` with Origin check) and rotates refresh token. |
+| `POST /login` | Form-encoded `username` & `password`. Sets `HttpOnly` `plannex_refresh_token` cookie & `Cache-Control: no-store`. Browser calls (`X-Auth-Transport: cookie` or `Origin` header) omit `refresh_token` from JSON; native/JSON callers receive `refresh_token` in JSON. |
+| `POST /auth/refresh` | **New.** Accepts `HttpOnly` `plannex_refresh_token` cookie (with `Origin` validation) or `{ refresh_token }` (JSON/mobile) and rotates refresh token (capped reuse history). |
 | `POST /auth/logout` | **New.** Revokes current session (or `revoke_all: true` for all devices) and clears refresh cookie. |
-| `POST /auth/verify-email`, `GET /auth/verify-email` | **New.** Single-use verification for registration and pending email changes. |
+| `POST /auth/verify-email`, `GET /auth/verify-email` | **New.** `POST` consumes verification/pending-email token; `GET` redirects to frontend `/verify-email` without burning single-use tokens. |
 | `POST /auth/resend-verification` | **New.** Rate-limited verification resend. |
-| `GET /auth/google/status`, `/login`, `/callback` | Preserved paths; callback now issues `?code=` handoff code instead of `?token=`. |
+| `GET /auth/google/status`, `/login`, `/callback` | Preserved paths; callback binds `plannex_oauth_tx` cookie and issues `?code=` handoff code instead of `?token=`. |
 | `POST /auth/google/exchange`, `/mobile`, `/link` | **New.** Single-use web handoff exchange, native mobile Google ID-token login, and authenticated account linking. |
 | `GET /users/me`, `PUT /users/update`, `POST /users/profile-picture` | Preserved paths; `GET /uploads/{filename}` serves validated JPEG/PNG/WEBP avatars using `PUBLIC_BASE_URL`. |
 | `GET/POST /api/v1/tasks`, `GET/PUT/DELETE /api/v1/tasks/{task_id}` | Preserved paths; now supports both `int` and `str` `task_id`, preserves omitted fields (including `milestone_id` for Flutter!), returns `milestone_id` & stored `created_at`. |

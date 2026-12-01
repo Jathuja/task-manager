@@ -18,6 +18,24 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["websockets"])
 
 
+async def _is_ws_session_valid(db: DatabaseManager, auth_ctx: dict) -> bool:
+    session = await db.sessions.find_one(
+        {
+            "session_id": auth_ctx["session_id"],
+            "user_id": auth_ctx["user_id"],
+            "revoked_at": None,
+            "expires_at": {"$gt": utcnow()},
+        }
+    )
+    if session is None:
+        return False
+
+    user = await db.users.find_one({"_id": ObjectId(auth_ctx["user_id"])})
+    if user is None or not user.get("is_active", True):
+        return False
+    return int(user.get("token_version", 0)) == int(auth_ctx.get("token_version", 0))
+
+
 async def _authenticate_ws_connection(
     websocket: WebSocket,
     user_id: str,
@@ -60,7 +78,12 @@ async def _authenticate_ws_connection(
         user = await db.users.find_one({"_id": ObjectId(ticket_doc["user_id"])})
         if user is None or not user.get("is_active", True) or user.get("username") != user_id:
             return None
-        return {"username": user["username"], "user_id": str(user["_id"]), "session_id": session_id}
+        return {
+            "username": user["username"],
+            "user_id": str(user["_id"]),
+            "session_id": session_id,
+            "token_version": int(user.get("token_version", 0)),
+        }
 
     auth_header = websocket.headers.get("authorization", "")
     if auth_header.lower().startswith("bearer "):
@@ -76,6 +99,7 @@ async def _authenticate_ws_connection(
             "username": user["username"],
             "user_id": user["_id_str"],
             "session_id": user["_session_id"],
+            "token_version": int(user.get("token_version", 0)),
         }
 
     return None
@@ -97,27 +121,30 @@ async def websocket_notifications(websocket: WebSocket, user_id: str) -> None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
+    loop = asyncio.get_running_loop()
+    last_session_check = loop.time()
+    wait_timeout = min(settings.ws_idle_timeout_seconds, settings.ws_session_recheck_seconds)
+
     try:
         while True:
             try:
                 data = await asyncio.wait_for(
                     websocket.receive_text(),
-                    timeout=settings.ws_idle_timeout_seconds,
+                    timeout=wait_timeout,
                 )
             except asyncio.TimeoutError:
-                # Revalidate session on idle tick before keeping socket alive
-                session = await db.sessions.find_one(
-                    {
-                        "session_id": auth_ctx["session_id"],
-                        "user_id": auth_ctx["user_id"],
-                        "revoked_at": None,
-                        "expires_at": {"$gt": utcnow()},
-                    }
-                )
-                if session is None:
+                if not await _is_ws_session_valid(db, auth_ctx):
                     await websocket.close(code=4001, reason="Session expired or revoked")
                     break
+                last_session_check = loop.time()
                 continue
+
+            now_mono = loop.time()
+            if now_mono - last_session_check >= settings.ws_session_recheck_seconds:
+                if not await _is_ws_session_valid(db, auth_ctx):
+                    await websocket.close(code=4001, reason="Session expired or revoked")
+                    break
+                last_session_check = now_mono
 
             if len(data.encode("utf-8")) > settings.ws_max_message_bytes:
                 await websocket.close(code=status.WS_1009_MESSAGE_TOO_BIG)

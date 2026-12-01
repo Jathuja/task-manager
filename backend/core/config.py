@@ -171,6 +171,11 @@ class Settings(BaseSettings):
     ws_max_connections_per_user: int = Field(default=5, ge=1, le=50, alias="WS_MAX_CONNECTIONS_PER_USER")
     ws_max_message_bytes: int = Field(default=4096, ge=128, le=65536, alias="WS_MAX_MESSAGE_BYTES")
     ws_idle_timeout_seconds: int = Field(default=300, ge=30, le=3600, alias="WS_IDLE_TIMEOUT_SECONDS")
+    ws_session_recheck_seconds: int = Field(default=30, ge=5, le=600, alias="WS_SESSION_RECHECK_SECONDS")
+
+    # Cookie policy
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax", alias="COOKIE_SAMESITE")
+    cookie_secure: Optional[bool] = Field(default=None, alias="COOKIE_SECURE")
 
     # Rate limiting & proxy
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
@@ -185,7 +190,7 @@ class Settings(BaseSettings):
     )
     ephemeral_secret_generated: bool = Field(default=False, exclude=True)
 
-    @field_validator("mongodb_tls", mode="before")
+    @field_validator("mongodb_tls", "cookie_secure", mode="before")
     @classmethod
     def _empty_optional_bool(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
@@ -282,7 +287,26 @@ class Settings(BaseSettings):
         if self.mongodb_min_pool_size > self.mongodb_max_pool_size:
             raise ConfigurationError("MONGODB_MIN_POOL_SIZE cannot exceed MONGODB_MAX_POOL_SIZE.")
 
+        if self.cookie_samesite == "none" and self.cookie_secure is False:
+            raise ConfigurationError("COOKIE_SAMESITE=none requires COOKIE_SECURE=true.")
+
+        if (
+            self.app_env == "production"
+            and self.cookie_samesite == "none"
+            and not self.public_base_url.startswith("https://")
+        ):
+            raise ConfigurationError(
+                "COOKIE_SAMESITE=none in production requires an HTTPS PUBLIC_BASE_URL."
+            )
+
         return self
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        """Return whether auth cookies must set the Secure attribute."""
+        if self.cookie_secure is not None:
+            return bool(self.cookie_secure)
+        return self.app_env == "production" or self.cookie_samesite == "none"
 
     @property
     def is_google_oauth_configured(self) -> bool:

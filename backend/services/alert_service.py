@@ -198,7 +198,7 @@ async def record_task_update_notification(
 
     payload = json.dumps(
         {
-            "id": inserted_id,
+            "id": inserted_id or f"transient_{uuid.uuid4().hex}",
             "type": "task_update",
             "title": "Task Updated",
             "message": message,

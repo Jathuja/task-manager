@@ -165,6 +165,12 @@ class DatabaseManager:
             )
             await self.users.create_index([("email", ASCENDING)], unique=True, name="uq_users_email")
             await self.users.create_index(
+                [("pending_email", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"pending_email": {"$type": "string"}},
+                name="uq_users_pending_email",
+            )
+            await self.users.create_index(
                 [("google_id", ASCENDING)],
                 unique=True,
                 partialFilterExpression={"google_id": {"$type": "string"}},

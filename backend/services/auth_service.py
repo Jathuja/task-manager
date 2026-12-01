@@ -41,6 +41,7 @@ logger = logging.getLogger(__name__)
 
 # Valid Argon2id hash generated once at import for constant-time unknown-username check
 _DUMMY_HASH = _argon2_hasher.hash("dummy-constant-time-mitigation")
+MAX_PREVIOUS_REFRESH_HASHES = 50
 
 GoogleIdTokenVerifier = Callable[[str, str | list[str] | None], dict[str, Any]]
 
@@ -384,7 +385,12 @@ async def refresh_session_tokens(
                 "last_used_at": now,
                 "expires_at": now + timedelta(days=settings.refresh_token_expire_days),
             },
-            "$push": {"previous_refresh_hashes": token_hash},
+            "$push": {
+                "previous_refresh_hashes": {
+                    "$each": [token_hash],
+                    "$slice": -MAX_PREVIOUS_REFRESH_HASHES,
+                }
+            },
         },
         return_document=ReturnDocument.AFTER,
     )
@@ -645,7 +651,21 @@ async def resend_verification(
     )
 
 
-async def create_google_authorization_url(db: DatabaseManager, settings: Settings) -> str:
+def _resolve_google_callback_url(settings: Settings) -> str:
+    candidate = f"{settings.frontend_url}/auth/callback"
+    if candidate in settings.allowed_auth_callback_urls:
+        return candidate
+    if settings.allowed_auth_callback_urls:
+        return settings.allowed_auth_callback_urls[0]
+    return candidate
+
+
+async def create_google_authorization_url(
+    db: DatabaseManager,
+    settings: Settings,
+    *,
+    tx_token: Optional[str] = None,
+) -> str:
     if not settings.is_google_oauth_configured:
         raise ServiceUnavailableError("Google OAuth is not configured.")
 
@@ -653,6 +673,12 @@ async def create_google_authorization_url(db: DatabaseManager, settings: Setting
     state = generate_opaque_token(32)
     nonce = generate_opaque_token(32)
     code_verifier = generate_opaque_token(48)
+    metadata: dict[str, Any] = {
+        "nonce_hash": hash_token(nonce),
+        "code_verifier": code_verifier,
+    }
+    if tx_token:
+        metadata["tx_hash"] = hash_token(tx_token)
 
     await db.auth_tokens.insert_one(
         {
@@ -662,10 +688,7 @@ async def create_google_authorization_url(db: DatabaseManager, settings: Setting
             "created_at": utcnow(),
             "expires_at": utcnow() + timedelta(seconds=settings.oauth_state_expire_seconds),
             "used_at": None,
-            "metadata": {
-                "nonce_hash": hash_token(nonce),
-                "code_verifier": code_verifier,
-            },
+            "metadata": metadata,
         }
     )
 
@@ -784,27 +807,37 @@ async def process_google_callback(
     state: Optional[str],
     error: Optional[str],
     error_description: Optional[str],
+    tx_token: Optional[str] = None,
     http_client: Optional[httpx.AsyncClient] = None,
     id_token_verifier: Optional[GoogleIdTokenVerifier] = None,
-) -> str:
-    """Process Google OAuth callback and return frontend redirect URL with single-use handoff code."""
+) -> tuple[str, bool]:
+    """Process Google OAuth callback and return (frontend redirect URL, should_clear_tx_cookie)."""
     login_error_base = f"{settings.frontend_url}/login"
 
     if error:
         msg = error_description or error or "Google authentication was cancelled or failed."
-        return f"{login_error_base}?{urlencode({'error': msg})}"
+        return f"{login_error_base}?{urlencode({'error': msg})}", False
 
     if not settings.is_google_oauth_configured:
-        return f"{login_error_base}?{urlencode({'error': 'Google OAuth is not configured.'})}"
+        return f"{login_error_base}?{urlencode({'error': 'Google OAuth is not configured.'})}", False
 
     if not code or not state:
-        return f"{login_error_base}?{urlencode({'error': 'Missing OAuth code or state.'})}"
+        return f"{login_error_base}?{urlencode({'error': 'Missing OAuth code or state.'})}", False
 
     state_doc = await _consume_auth_token(db, raw_token=state, purposes=["google_oauth_state"])
     if state_doc is None:
-        return f"{login_error_base}?{urlencode({'error': 'Invalid or expired OAuth state.'})}"
+        return f"{login_error_base}?{urlencode({'error': 'Invalid or expired OAuth state.'})}", False
 
     metadata = state_doc.get("metadata") or {}
+    expected_tx_hash = metadata.get("tx_hash")
+    if expected_tx_hash and (
+        not tx_token or not secrets.compare_digest(hash_token(tx_token), str(expected_tx_hash))
+    ):
+        return (
+            f"{login_error_base}?{urlencode({'error': 'Google sign-in session could not be verified for this browser.'})}",
+            False,
+        )
+
     code_verifier = metadata.get("code_verifier")
     expected_nonce_hash = metadata.get("nonce_hash")
 
@@ -835,7 +868,7 @@ async def process_google_callback(
             err_msg = token_data.get(
                 "error_description", token_data.get("error", "Failed to exchange code with Google.")
             )
-            return f"{login_error_base}?{urlencode({'error': str(err_msg)})}"
+            return f"{login_error_base}?{urlencode({'error': str(err_msg)})}", True
 
         raw_id_token = token_data["id_token"]
         claims = await anyio.to_thread.run_sync(verifier, raw_id_token, settings.google_client_id)
@@ -847,14 +880,16 @@ async def process_google_callback(
             or not secrets.compare_digest(hash_token(str(token_nonce)), str(expected_nonce_hash))
         ):
             return (
-                f"{login_error_base}?{urlencode({'error': 'Google ID token nonce validation failed.'})}"
+                f"{login_error_base}?{urlencode({'error': 'Google ID token nonce validation failed.'})}",
+                True,
             )
 
         google_sub = claims.get("sub")
         email = claims.get("email")
         if not google_sub or not email:
             return (
-                f"{login_error_base}?{urlencode({'error': 'Google profile missing subject or email.'})}"
+                f"{login_error_base}?{urlencode({'error': 'Google profile missing subject or email.'})}",
+                True,
             )
 
         user = await _find_or_create_google_user(
@@ -865,22 +900,28 @@ async def process_google_callback(
             full_name=claims.get("name") or claims.get("given_name"),
             picture_url=claims.get("picture"),
         )
+        handoff_metadata = {"tx_hash": expected_tx_hash} if expected_tx_hash else None
         handoff_code = await _create_auth_token(
             db,
             purpose="google_handoff",
             user_id=str(user["_id"]),
             expires_delta=timedelta(seconds=settings.oauth_handoff_expire_seconds),
+            metadata=handoff_metadata,
         )
-        return f"{settings.frontend_url}/auth/callback?{urlencode({'code': handoff_code})}"
+        callback_base = _resolve_google_callback_url(settings)
+        return f"{callback_base}?{urlencode({'code': handoff_code})}", False
 
     except HTTPException as exc:
-        return f"{login_error_base}?{urlencode({'error': str(exc.detail)})}"
+        return f"{login_error_base}?{urlencode({'error': str(exc.detail)})}", True
     except (httpx.TimeoutException, httpx.RequestError) as exc:
         logger.error("Google OAuth network failure: %s", type(exc).__name__)
-        return f"{login_error_base}?{urlencode({'error': 'Google authentication service timed out.'})}"
+        return (
+            f"{login_error_base}?{urlencode({'error': 'Google authentication service timed out.'})}",
+            True,
+        )
     except Exception as exc:
         logger.warning("Google OAuth verification failed: %s", type(exc).__name__)
-        return f"{login_error_base}?{urlencode({'error': 'Google authentication failed.'})}"
+        return f"{login_error_base}?{urlencode({'error': 'Google authentication failed.'})}", True
 
 
 async def exchange_google_handoff(
@@ -888,7 +929,32 @@ async def exchange_google_handoff(
     settings: Settings,
     *,
     code: str,
+    tx_token: Optional[str] = None,
 ) -> Token:
+    now = utcnow()
+    existing = await db.auth_tokens.find_one(
+        {
+            "token_hash": hash_token(code),
+            "purpose": "google_handoff",
+            "used_at": None,
+            "expires_at": {"$gt": now},
+        }
+    )
+    if existing is None or not existing.get("user_id"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired Google handoff code.",
+        )
+
+    expected_tx_hash = (existing.get("metadata") or {}).get("tx_hash")
+    if expected_tx_hash and (
+        not tx_token or not secrets.compare_digest(hash_token(tx_token), str(expected_tx_hash))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Google sign-in must be completed from the browser session that started it.",
+        )
+
     token_doc = await _consume_auth_token(db, raw_token=code, purposes=["google_handoff"])
     if token_doc is None or not token_doc.get("user_id"):
         raise HTTPException(
