@@ -109,7 +109,9 @@ async def update_user(
     if "email" in fields_set and update_data.email is not None:
         new_email = str(update_data.email).strip().lower()
         current_email = str(db_user["email"]).strip().lower()
-        if new_email != current_email:
+        if new_email == current_email and db_user.get("pending_email"):
+            update_fields["pending_email"] = None
+        elif new_email != current_email:
             stored_hash = db_user.get("hashed_password")
             if stored_hash:
                 if not update_data.old_password:

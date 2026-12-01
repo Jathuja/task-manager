@@ -46,6 +46,7 @@ def task_helper(task: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": task["id"],
         "title": task["title"],
+        "description": task.get("description"),
         "status": normalized_status,
         "priority": task.get("priority", "medium"),
         "due_date": task.get("due_date"),

@@ -326,7 +326,8 @@ async def test_cookie_transport_hides_json_refresh_and_bounds_history_and_races(
         headers={"X-Auth-Transport": "json"},
     )
     assert json_login.status_code == 200
-    cur_refresh = json_login.json()["refresh_token"]
+    first_refresh = json_login.json()["refresh_token"]
+    cur_refresh = first_refresh
     for _ in range(55):
         rotated = await auth_service.refresh_session_tokens(
             mongo_db_manager, test_settings, ws_manager, raw_refresh_token=cur_refresh
@@ -341,9 +342,22 @@ async def test_cookie_transport_hides_json_refresh_and_bounds_history_and_races(
     latest_session = max(sessions, key=lambda s: len(s.get("previous_refresh_hashes", [])))
     assert len(latest_session["previous_refresh_hashes"]) == 50
 
+    # Replaying first_refresh (evicted from the 50-entry slice) STILL triggers TTL-backed family revocation
+    replay_old = await client.post("/auth/refresh", json={"refresh_token": first_refresh})
+    assert replay_old.status_code == 401
+    after_old_replay = await client.post("/auth/refresh", json={"refresh_token": cur_refresh})
+    assert after_old_replay.status_code == 401
+
     # Concurrent refresh race on same JSON refresh token cannot yield two active tokens
+    race_login = await client.post(
+        "/login",
+        data={"username": "cookieuser", "password": "SecurePass123"},
+        headers={"X-Auth-Transport": "json"},
+    )
+    assert race_login.status_code == 200
+    race_tok = race_login.json()["refresh_token"]
     r_a, r_b = await asyncio.gather(
-        client.post("/auth/refresh", json={"refresh_token": cur_refresh}),
-        client.post("/auth/refresh", json={"refresh_token": cur_refresh}),
+        client.post("/auth/refresh", json={"refresh_token": race_tok}),
+        client.post("/auth/refresh", json={"refresh_token": race_tok}),
     )
     assert sorted([r_a.status_code, r_b.status_code]) == [200, 401]

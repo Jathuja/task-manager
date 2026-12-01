@@ -194,7 +194,9 @@ async def register_user(
     existing_username = await db.users.find_one({"username": payload.username})
     if existing_username:
         raise ConflictError("Username already registered.")
-    existing_email = await db.users.find_one({"email": payload.email})
+    existing_email = await db.users.find_one(
+        {"$or": [{"email": payload.email}, {"pending_email": payload.email}]}
+    )
     if existing_email:
         raise ConflictError("Email already registered.")
 
@@ -326,19 +328,40 @@ async def refresh_session_tokens(
 
     session = await db.sessions.find_one({"refresh_token_hash": token_hash})
     if session is None:
-        # Check for rotated token reuse (replay attack)
+        # Check for rotated token reuse (replay attack) in bounded session slice OR TTL-backed history
+        compromised_meta: Optional[dict[str, Any]] = None
         compromised = await db.sessions.find_one({"previous_refresh_hashes": token_hash})
         if compromised is not None:
+            compromised_meta = {
+                "family_id": compromised["family_id"],
+                "username": compromised.get("username"),
+            }
+        else:
+            rotated_record = await db.auth_tokens.find_one(
+                {"token_hash": token_hash, "purpose": "rotated_refresh"}
+            )
+            if rotated_record is not None:
+                meta = rotated_record.get("metadata") or {}
+                if meta.get("family_id"):
+                    compromised_meta = {
+                        "family_id": meta["family_id"],
+                        "username": meta.get("username"),
+                    }
+
+        if compromised_meta is not None:
             await db.sessions.update_many(
-                {"family_id": compromised["family_id"], "revoked_at": None},
+                {"family_id": compromised_meta["family_id"], "revoked_at": None},
                 {"$set": {"revoked_at": now, "revoked_reason": "refresh_token_reuse_detected"}},
             )
-            await ws_manager.close_user_connections(
-                compromised["username"], code=4001, reason="Session revoked due to token reuse"
-            )
+            if compromised_meta.get("username"):
+                await ws_manager.close_user_connections(
+                    str(compromised_meta["username"]),
+                    code=4001,
+                    reason="Session revoked due to token reuse",
+                )
             logger.warning(
                 "Refresh token reuse detected for user=%s; revoked token family",
-                compromised.get("username"),
+                compromised_meta.get("username"),
             )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -405,6 +428,28 @@ async def refresh_session_tokens(
             detail="Refresh token conflict; session revoked",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Persist rotated token hash in TTL-indexed auth_tokens so >50 rotations remain replay-detectable
+    # without unbounded growth in the sessions document.
+    await db.auth_tokens.update_one(
+        {"token_hash": token_hash},
+        {
+            "$setOnInsert": {
+                "token_hash": token_hash,
+                "purpose": "rotated_refresh",
+                "user_id": session["user_id"],
+                "created_at": now,
+                "expires_at": rotated["expires_at"],
+                "used_at": now,
+                "metadata": {
+                    "family_id": session["family_id"],
+                    "session_id": session["session_id"],
+                    "username": session["username"],
+                },
+            }
+        },
+        upsert=True,
+    )
 
     access_token = create_access_token(
         user_id=str(user["_id"]),
@@ -570,9 +615,17 @@ async def verify_email(db: DatabaseManager, *, raw_token: str) -> dict[str, Any]
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Verification token no longer matches pending email change",
             )
+        cross_conflict = await db.users.find_one(
+            {
+                "_id": {"$ne": user["_id"]},
+                "$or": [{"email": target_email}, {"pending_email": target_email}],
+            }
+        )
+        if cross_conflict is not None:
+            raise ConflictError("This email address is already registered.")
         try:
             updated = await db.users.find_one_and_update(
-                {"_id": user["_id"]},
+                {"_id": user["_id"], "pending_email": target_email},
                 {
                     "$set": {
                         "email": target_email,
@@ -586,7 +639,11 @@ async def verify_email(db: DatabaseManager, *, raw_token: str) -> dict[str, Any]
             )
         except DuplicateKeyError as exc:
             raise ConflictError("This email address is already registered.") from exc
-        assert updated is not None
+        if updated is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Verification token no longer matches pending email change",
+            )
         return sanitize_user_doc(updated)
 
     updated = await db.users.find_one_and_update(
@@ -706,6 +763,47 @@ async def create_google_authorization_url(
     return f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
 
 
+async def _resolve_existing_google_account(
+    db: DatabaseManager,
+    *,
+    candidate_user: dict[str, Any],
+    google_sub: str,
+    normalized_email: str,
+    full_name: Optional[str],
+    picture_url: Optional[str],
+) -> dict[str, Any]:
+    """Validate an existing account found by google_id or email without unsafe silent linking."""
+    stored_google_id = candidate_user.get("google_id")
+    if stored_google_id != google_sub:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An account with this email already exists. Sign in with your password and "
+                "link Google from your account settings."
+            ),
+        )
+
+    if not candidate_user.get("is_active", True):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
+
+    updates: dict[str, Any] = {}
+    if not candidate_user.get("profile_picture_url") and picture_url:
+        updates["profile_picture_url"] = picture_url
+    if not candidate_user.get("full_name") and full_name:
+        updates["full_name"] = full_name
+
+    # Never verify a stored PlanNex email that differs from the verified Google claim email
+    stored_email = str(candidate_user.get("email", "")).strip().lower()
+    if stored_email == normalized_email and not candidate_user.get("email_verified"):
+        updates["email_verified"] = True
+        updates["legacy_unverified"] = False
+
+    if updates:
+        await db.users.update_one({"_id": candidate_user["_id"]}, {"$set": updates})
+        candidate_user.update(updates)
+    return candidate_user
+
+
 async def _find_or_create_google_user(
     db: DatabaseManager,
     *,
@@ -724,30 +822,36 @@ async def _find_or_create_google_user(
     normalized_email = email.strip().lower()
     user = await db.users.find_one({"google_id": google_sub})
     if user is not None:
-        if not user.get("is_active", True):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled.")
-        updates: dict[str, Any] = {}
-        if not user.get("profile_picture_url") and picture_url:
-            updates["profile_picture_url"] = picture_url
-        if not user.get("full_name") and full_name:
-            updates["full_name"] = full_name
-        if not user.get("email_verified"):
-            updates["email_verified"] = True
-            updates["legacy_unverified"] = False
-        if updates:
-            await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
-            user.update(updates)
-        return user
+        return await _resolve_existing_google_account(
+            db,
+            candidate_user=user,
+            google_sub=google_sub,
+            normalized_email=normalized_email,
+            full_name=full_name,
+            picture_url=picture_url,
+        )
 
-    # Never silently link an existing local/password account solely because email matches
-    existing_email_user = await db.users.find_one({"email": normalized_email})
+    # Check if an account owns or claims this email; if it already belongs to the SAME google_sub
+    # (concurrent first-time sign-in race), resolve it safely instead of returning 409.
+    existing_email_user = await db.users.find_one(
+        {"$or": [{"email": normalized_email}, {"pending_email": normalized_email}]}
+    )
     if existing_email_user is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                "An account with this email already exists. Sign in with your password and "
-                "link Google from your account settings."
-            ),
+        if (
+            str(existing_email_user.get("email", "")).strip().lower() != normalized_email
+            and existing_email_user.get("google_id") != google_sub
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+        return await _resolve_existing_google_account(
+            db,
+            candidate_user=existing_email_user,
+            google_sub=google_sub,
+            normalized_email=normalized_email,
+            full_name=full_name,
+            picture_url=picture_url,
         )
 
     base = _sanitize_username_base(normalized_email.split("@", 1)[0])
@@ -782,15 +886,35 @@ async def _find_or_create_google_user(
             new_user["_id"] = result.inserted_id
             return new_user
         except DuplicateKeyError:
-            # Check if a concurrent request created the exact same Google sub
             concurrent_user = await db.users.find_one({"google_id": google_sub})
             if concurrent_user is not None:
-                return concurrent_user
-            # Or same email raced
-            if await db.users.find_one({"email": normalized_email}) is not None:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="An account with this email already exists.",
+                return await _resolve_existing_google_account(
+                    db,
+                    candidate_user=concurrent_user,
+                    google_sub=google_sub,
+                    normalized_email=normalized_email,
+                    full_name=full_name,
+                    picture_url=picture_url,
+                )
+            email_owner = await db.users.find_one(
+                {"$or": [{"email": normalized_email}, {"pending_email": normalized_email}]}
+            )
+            if email_owner is not None:
+                if (
+                    str(email_owner.get("email", "")).strip().lower() != normalized_email
+                    and email_owner.get("google_id") != google_sub
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="An account with this email already exists.",
+                    )
+                return await _resolve_existing_google_account(
+                    db,
+                    candidate_user=email_owner,
+                    google_sub=google_sub,
+                    normalized_email=normalized_email,
+                    full_name=full_name,
+                    picture_url=picture_url,
                 )
 
     raise HTTPException(

@@ -85,6 +85,7 @@ class TaskBase(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     title: str = Field(..., min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=2000)
     status: str = Field(default="todo", max_length=32)
     priority: str = Field(default="medium", max_length=32)
     due_date: Optional[str] = Field(default=None, max_length=20)
@@ -138,6 +139,7 @@ class TaskUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=2000)
     status: Optional[str] = Field(default=None, max_length=32)
     priority: Optional[str] = Field(default=None, max_length=32)
     due_date: Optional[str] = Field(default=None, max_length=20)
@@ -211,6 +213,7 @@ class TaskReorderRequest(BaseModel):
 class TaskResponse(BaseModel):
     id: int | str
     title: str
+    description: Optional[str] = None
     status: str
     priority: str
     due_date: Optional[str] = None

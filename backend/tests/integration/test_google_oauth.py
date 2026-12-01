@@ -327,3 +327,167 @@ async def test_google_oauth_browser_tx_binding_prevents_cross_browser_csrf(
             assert "no-store" in good_exchange.headers.get("cache-control", "")
     finally:
         await app_instance.state.google_http_client.aclose()
+
+
+@pytest.mark.integration
+async def test_google_user_resolution_race_and_security_invariants(
+    client: httpx.AsyncClient,
+    app_instance: FastAPI,
+    fake_email_service: FakeEmailService,
+    mongo_db_manager: DatabaseManager,
+    monkeypatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from services.auth_service import _find_or_create_google_user
+
+    # 1. Deterministic interleave: concurrent insert occurs between google_id lookup and email lookup
+    real_find_one = mongo_db_manager.users.find_one
+    triggered = False
+
+    async def delayed_find_one(filter_doc, *args, **kwargs):
+        nonlocal triggered
+        if filter_doc == {"email": "raced_sub@example.com"} and not triggered:
+            triggered = True
+            await mongo_db_manager.users.insert_one(
+                {
+                    "username": "raced_sub",
+                    "email": "raced_sub@example.com",
+                    "hashed_password": "",
+                    "auth_provider": "google",
+                    "google_id": "sub-race-deterministic",
+                    "email_verified": True,
+                    "legacy_unverified": False,
+                    "is_active": True,
+                }
+            )
+        return await real_find_one(filter_doc, *args, **kwargs)
+
+    monkeypatch.setattr(mongo_db_manager.users, "find_one", delayed_find_one)
+    resolved = await _find_or_create_google_user(
+        mongo_db_manager,
+        google_sub="sub-race-deterministic",
+        email="raced_sub@example.com",
+        email_verified=True,
+        full_name="Raced Sub",
+        picture_url=None,
+    )
+    assert resolved["google_id"] == "sub-race-deterministic"
+    monkeypatch.undo()
+
+    # 2. Same email with different google_sub -> 409 Conflict
+    with pytest.raises(HTTPException) as exc_diff_sub:
+        await _find_or_create_google_user(
+            mongo_db_manager,
+            google_sub="sub-attacker-other",
+            email="raced_sub@example.com",
+            email_verified=True,
+            full_name="Attacker",
+            picture_url=None,
+        )
+    assert exc_diff_sub.value.status_code == 409
+
+    # 3. Google-linked account whose Google email differs from stored PlanNex email does NOT auto-verify stored email
+    await mongo_db_manager.users.insert_one(
+        {
+            "username": "diff_mail_g",
+            "email": "stored-unverified@example.com",
+            "hashed_password": "",
+            "auth_provider": "google",
+            "google_id": "sub-diff-email",
+            "email_verified": False,
+            "legacy_unverified": True,
+            "is_active": True,
+        }
+    )
+    resolved_diff = await _find_or_create_google_user(
+        mongo_db_manager,
+        google_sub="sub-diff-email",
+        email="google-primary@gmail.com",
+        email_verified=True,
+        full_name="Diff Mail",
+        picture_url=None,
+    )
+    assert resolved_diff["email_verified"] is False
+
+    # 4. Disabled account encountering Google login & DuplicateKeyError recovery -> 403 Forbidden
+    await mongo_db_manager.users.insert_one(
+        {
+            "username": "disabled_g",
+            "email": "disabled_g@example.com",
+            "hashed_password": "",
+            "auth_provider": "google",
+            "google_id": "sub-disabled-g",
+            "email_verified": True,
+            "is_active": False,
+        }
+    )
+    with pytest.raises(HTTPException) as exc_dis:
+        await _find_or_create_google_user(
+            mongo_db_manager,
+            google_sub="sub-disabled-g",
+            email="disabled_g@example.com",
+            email_verified=True,
+            full_name=None,
+            picture_url=None,
+        )
+    assert exc_dis.value.status_code == 403
+
+    # 5. Deterministic DuplicateKeyError recovery when concurrent same-sub insert wins
+    from pymongo.errors import DuplicateKeyError
+
+    await mongo_db_manager.users.insert_one(
+        {
+            "username": "dup_g",
+            "email": "dup_g@example.com",
+            "hashed_password": "",
+            "auth_provider": "google",
+            "google_id": "sub-dup-rec",
+            "email_verified": True,
+            "is_active": True,
+        }
+    )
+    find_calls = 0
+
+    async def dup_race_find(filter_doc, *args, **kwargs):
+        nonlocal find_calls
+        if find_calls < 2 and (filter_doc == {"google_id": "sub-dup-rec"} or "$or" in filter_doc):
+            find_calls += 1
+            return None
+        return await real_find_one(filter_doc, *args, **kwargs)
+
+    async def dup_insert(*args, **kwargs):
+        raise DuplicateKeyError("dup email race")
+
+    monkeypatch.setattr(mongo_db_manager.users, "find_one", dup_race_find)
+    monkeypatch.setattr(mongo_db_manager.users, "insert_one", dup_insert)
+    recovered = await _find_or_create_google_user(
+        mongo_db_manager,
+        google_sub="sub-dup-rec",
+        email="dup_g@example.com",
+        email_verified=True,
+        full_name="Dup Rec",
+        picture_url=None,
+    )
+    assert recovered["google_id"] == "sub-dup-rec"
+    monkeypatch.undo()
+
+    # 6. Pending email claimed by another user blocks registration on that email
+    auth_u = await register_and_verify_user(
+        client, fake_email_service, username="pend_owner", email="pendowner@example.com"
+    )
+    upd = await client.put(
+        "/users/update",
+        json={"email": "reserved_pending@example.com", "old_password": "SecurePass123"},
+        headers=auth_u["headers"],
+    )
+    assert upd.status_code == 200
+    reg_conflict = await client.post(
+        "/register",
+        json={
+            "username": "new_claimer",
+            "email": "reserved_pending@example.com",
+            "password": "Password123!",
+        },
+    )
+    assert reg_conflict.status_code == 409

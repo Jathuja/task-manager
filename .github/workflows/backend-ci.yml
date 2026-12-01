@@ -69,7 +69,7 @@ jobs:
       - name: Run unit and MongoDB integration tests
         env:
           APP_ENV: testing
-          TEST_MONGODB_URL: mongodb://127.0.0.1:27017
+          TEST_MONGODB_URL: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
         run: python -m pytest -v --cov=. --cov-report=term-missing
 
       - name: Audit Python dependencies
