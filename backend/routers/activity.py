@@ -1,32 +1,39 @@
-from fastapi import APIRouter, Depends, HTTPException
-from typing import List
-from database import activity_collection
-from auth import get_current_user
-import datetime
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from core.database import DatabaseManager, get_db_manager
+from core.security import get_current_user
+from schemas.activity import ActivityResponse
+from services.activity_service import serialize_activity
 
 router = APIRouter(prefix="/api/v1/activity", tags=["activity"])
 
-@router.get("")
-async def get_activity(project_id: str = None, current_user: dict = Depends(get_current_user)):
-    query = {"user_id": current_user["username"]}
-    if project_id:
-        query["project_id"] = project_id
-    
-    # Sort by created_at descending, limit to 20
-    cursor = activity_collection.find(query).sort("created_at", -1).limit(20)
-    activities = []
-    async for act in cursor:
-        act["id"] = str(act["_id"])
-        del act["_id"]
-        activities.append(act)
-    return activities
 
-async def log_activity(action: str, description: str, user_id: str, project_id: str = None):
-    new_activity = {
-        "action": action,
-        "description": description,
-        "user_id": user_id,
-        "project_id": project_id,
-        "created_at": datetime.datetime.now().isoformat()
-    }
-    await activity_collection.insert_one(new_activity)
+@router.get("", response_model=list[ActivityResponse], summary="List recent user activity")
+async def get_activity(
+    project_id: Optional[str] = Query(default=None, max_length=64),
+    limit: int = Query(default=20, ge=1, le=100),
+    skip: int = Query(default=0, ge=0, le=10000),
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+) -> list[dict[str, Any]]:
+    username = current_user["username"]
+    query: dict[str, Any] = {"user_id": username}
+
+    if project_id is not None and project_id.strip():
+        clean_pid = project_id.strip()
+        if not ObjectId.is_valid(clean_pid):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid project ID format"
+            )
+        project = await db.projects.find_one({"_id": ObjectId(clean_pid), "owner_id": username})
+        if project is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+        query["project_id"] = clean_pid
+
+    cursor = db.activity_logs.find(query).sort([("created_at", -1), ("_id", -1)]).skip(skip).limit(limit)
+    return [serialize_activity(doc) async for doc in cursor]
