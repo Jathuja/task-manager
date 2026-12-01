@@ -2,7 +2,7 @@
 
 This document details the backend API contracts preserved for React (`frontend/`) and Flutter (`mobile/`), new capabilities added, and **security-related changes that require future React and Flutter client updates**.
 
-> Note: No files inside `frontend/` or `mobile/` were modified during this backend hardening stage.
+> Note: The React web frontend (`frontend/`) has now been fully integrated with these hardened API contracts on `feature/frontend-completion-and-integration`. The Flutter client (`mobile/`) remains untouched and still requires the mobile updates listed below.
 
 ---
 

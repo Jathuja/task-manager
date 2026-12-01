@@ -47,7 +47,7 @@ services:
       DATABASE_URL: mongodb://mongo:27017/task_manager?replicaSet=rs0
       DATABASE_NAME: ${DATABASE_NAME:-task_manager}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:8000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       EMAIL_ENABLED: ${EMAIL_ENABLED:-true}
@@ -71,6 +71,19 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:80"
 
 volumes:
   mongo_data:
