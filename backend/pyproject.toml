@@ -1,0 +1,24 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: tests requiring a real MongoDB instance",
+    "unit: fast isolated tests without live database dependency",
+]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 105
+exclude = ["venv", "__pycache__", ".pytest_cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/runner.py" = ["E402"]
+"scripts/*" = ["E402"]
+"tests/*" = ["E402"]

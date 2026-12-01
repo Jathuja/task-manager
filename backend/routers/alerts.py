@@ -1,84 +1,94 @@
-from fastapi import APIRouter, Depends
-from typing import List
-from database import alerts_collection, task_collection
-from auth import get_current_user
-import datetime
-from bson import ObjectId
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+from fastapi import APIRouter, Depends, Response, status
+
+from core.config import Settings
+from core.database import DatabaseManager, get_db_manager
+from core.rate_limit import rate_limit
+from core.security import get_app_settings, get_current_user
+from schemas.alert import AlertResponse, WsTicketResponse
+from services.alert_service import (
+    clear_user_alerts,
+    dismiss_alert,
+    list_user_alerts,
+    mark_alert_read,
+)
+from services.auth_service import _create_auth_token
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["alerts"])
 
-@router.get("")
-async def get_alerts(current_user: dict = Depends(get_current_user)):
-    user_id = current_user["username"]
-    
-    # First, let's dynamically generate alerts for overdue or upcoming tasks
-    # In a real system, this might be a cron job, but here we evaluate on fetch for simplicity
-    today = datetime.datetime.now()
-    today_start = today.replace(hour=0, minute=0, second=0, microsecond=0)
-    tomorrow_end = today_start + datetime.timedelta(days=2)
-    
-    tasks_cursor = task_collection.find({"user_id": user_id, "status": {"$ne": "done"}})
-    
-    async for task in tasks_cursor:
-        if task.get("due_date"):
-            try:
-                due_date = datetime.datetime.strptime(task["due_date"], "%Y-%m-%d")
-                
-                # Check Overdue
-                if due_date < today_start:
-                    alert_id = f"overdue_{task['id']}"
-                    existing = await alerts_collection.find_one({"alert_id": alert_id, "user_id": user_id})
-                    if not existing:
-                        await alerts_collection.insert_one({
-                            "alert_id": alert_id,
-                            "user_id": user_id,
-                            "title": "Task Overdue",
-                            "message": f"Task '{task['title']}' is overdue.",
-                            "type": "warning",
-                            "is_read": False,
-                            "created_at": today.isoformat()
-                        })
-                
-                # Check Approaching (due today or tomorrow)
-                elif today_start <= due_date < tomorrow_end:
-                    alert_id = f"approaching_{task['id']}"
-                    existing = await alerts_collection.find_one({"alert_id": alert_id, "user_id": user_id})
-                    if not existing:
-                        await alerts_collection.insert_one({
-                            "alert_id": alert_id,
-                            "user_id": user_id,
-                            "title": "Deadline Approaching",
-                            "message": f"Task '{task['title']}' is due soon.",
-                            "type": "info",
-                            "is_read": False,
-                            "created_at": today.isoformat()
-                        })
-            except ValueError:
-                pass
 
-    # Fetch alerts
-    cursor = alerts_collection.find({"user_id": user_id}).sort("created_at", -1).limit(50)
-    alerts = []
-    async for alert in cursor:
-        alert["id"] = str(alert["_id"])
-        del alert["_id"]
-        alerts.append(alert)
-        
-    return alerts
+@router.get(
+    "",
+    response_model=list[AlertResponse],
+    summary="List persistent user notifications and deadline alerts",
+)
+async def get_alerts(
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+    settings: Settings = Depends(get_app_settings),
+) -> list[dict[str, Any]]:
+    return await list_user_alerts(db, settings, current_user["username"])
 
-@router.put("/{alert_id}/read")
-async def mark_read(alert_id: str, current_user: dict = Depends(get_current_user)):
-    try:
-        obj_id = ObjectId(alert_id)
-        await alerts_collection.update_one(
-            {"_id": obj_id, "user_id": current_user["username"]},
-            {"$set": {"is_read": True}}
-        )
-        return {"message": "Marked as read"}
-    except Exception:
-        return {"message": "Invalid alert ID"}
 
-@router.delete("/clear")
-async def clear_alerts(current_user: dict = Depends(get_current_user)):
-    await alerts_collection.delete_many({"user_id": current_user["username"]})
+@router.post(
+    "/ws-ticket",
+    response_model=WsTicketResponse,
+    dependencies=[Depends(rate_limit("ws_ticket", max_requests=30, window_seconds=60))],
+    summary="Issue a short-lived single-use WebSocket authentication ticket",
+)
+async def create_ws_ticket(
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+    settings: Settings = Depends(get_app_settings),
+) -> WsTicketResponse:
+    response.headers["Cache-Control"] = "no-store, no-cache, max-age=0, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    ticket = await _create_auth_token(
+        db,
+        purpose="ws_ticket",
+        user_id=current_user["_id_str"],
+        expires_delta=timedelta(seconds=settings.ws_ticket_expire_seconds),
+        metadata={
+            "username": current_user["username"],
+            "session_id": current_user["_session_id"],
+        },
+    )
+    return WsTicketResponse(ticket=ticket, expires_in=settings.ws_ticket_expire_seconds)
+
+
+@router.put("/{alert_id}/read", summary="Mark a specific notification or alert as read")
+async def mark_read(
+    alert_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+) -> dict[str, Any]:
+    updated = await mark_alert_read(db, current_user["username"], alert_id)
+    return {"message": "Marked as read", "id": updated["id"]}
+
+
+@router.delete("/clear", summary="Clear or dismiss all alerts for the authenticated user")
+async def clear_alerts(
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+) -> dict[str, str]:
+    await clear_user_alerts(db, current_user["username"])
     return {"message": "Alerts cleared"}
+
+
+@router.delete(
+    "/{alert_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Dismiss or delete a single notification",
+)
+async def delete_alert(
+    alert_id: str,
+    current_user: dict = Depends(get_current_user),
+    db: DatabaseManager = Depends(get_db_manager),
+) -> dict[str, str]:
+    await dismiss_alert(db, current_user["username"], alert_id)
+    return {"message": "Alert dismissed"}

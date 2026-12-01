@@ -1,425 +1,416 @@
-import React, { useContext, useState, useEffect } from 'react';
-import { Search, ArrowLeft, FolderPlus, Folder, Plus, X, Trash2, CheckCircle2, Clock, Edit2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import Sidebar from './Sidebar';
-import { AuthContext } from './App';
-import axios from 'axios';
-import NotificationBell from './NotificationBell';
-import { Project, Task } from './types';
-
-const API_URL = "http://127.0.0.1:8000";
+import React, { useCallback, useEffect, useState } from "react";
+import { Alert, Dialog, DialogContent, DialogTitle, IconButton } from "@mui/material";
+import { Calendar, Edit2, Folder, FolderPlus, Trash2, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import Sidebar from "./Sidebar";
+import { projectsApi } from "./api/services";
+import ConfirmDialog from "./components/ConfirmDialog";
+import PageHeader from "./components/PageHeader";
+import { useToast } from "./context/ToastContext";
+import { Project } from "./types";
+import { formatDisplayDate } from "./utils/date";
+import { extractErrorMessage } from "./utils/errors";
 
 export default function ProjectsPage() {
   const navigate = useNavigate();
-  const { user } = useContext(AuthContext);
-  const username = user?.username || "user";
-  const avatarUrl = user?.profile_picture_url || "";
-  const userInitial = username[0]?.toUpperCase() || "U";
+  const { showSuccess, showError } = useToast();
 
   const [projects, setProjects] = useState<Project[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [modalOpen, setModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [status, setStatus] = useState("planning");
+  const [priority, setPriority] = useState("medium");
+  const [dueDate, setDueDate] = useState("");
+  const [tagsInput, setTagsInput] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchProjects = useCallback(async () => {
+    try {
+      const list = await projectsApi.list();
+      setProjects(list);
+    } catch (err) {
+      showError(extractErrorMessage(err, "Failed to load projects."));
+    } finally {
+      setLoading(false);
+    }
+  }, [showError]);
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const token = localStorage.getItem('token');
-        const [projRes, taskRes] = await Promise.all([
-          axios.get(`${API_URL}/api/v1/projects`, { headers: { Authorization: `Bearer ${token}` } }),
-          axios.get(`${API_URL}/api/v1/tasks`, { headers: { Authorization: `Bearer ${token}` } })
-        ]);
-        setProjects(projRes.data);
-        setTasks(taskRes.data);
-      } catch (error) {
-        console.error("Error fetching project data", error);
-      } finally {
-        setLoading(false);
-      }
+    void fetchProjects();
+  }, [fetchProjects]);
+
+  const openCreateModal = () => {
+    setEditingProject(null);
+    setName("");
+    setDescription("");
+    setStatus("planning");
+    setPriority("medium");
+    setDueDate("");
+    setTagsInput("");
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (e: React.MouseEvent, project: Project) => {
+    e.stopPropagation();
+    setEditingProject(project);
+    setName(project.name || "");
+    setDescription(project.description || "");
+    setStatus(project.status || "planning");
+    setPriority(project.priority || "medium");
+    setDueDate(project.due_date || "");
+    setTagsInput((project.tags || []).join(", "));
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setFormError("Project name is required.");
+      return;
+    }
+    setSaving(true);
+    setFormError(null);
+
+    const parsedTags = tagsInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload = {
+      name: name.trim(),
+      description: description.trim(),
+      status,
+      priority,
+      due_date: dueDate || null,
+      tags: parsedTags,
     };
-    if (user) fetchData();
-  }, [user]);
 
-  // Generate Category Badge Style
-  const getCategoryBadge = (category: string) => {
-    if (category.toLowerCase().includes('course') || category.toLowerCase().includes('academic')) {
-      return { bg: 'bg-blue-50', text: 'text-blue-600', border: 'border-blue-100', label: 'Academic' };
-    }
-    if (category.toLowerCase().includes('startup')) {
-      return { bg: 'bg-purple-50', text: 'text-purple-600', border: 'border-purple-100', label: 'Startup' };
-    }
-    if (category.toLowerCase().includes('client')) {
-      return { bg: 'bg-amber-50', text: 'text-amber-600', border: 'border-amber-100', label: 'Client' };
-    }
-    return { bg: 'bg-emerald-50', text: 'text-emerald-600', border: 'border-emerald-100', label: 'Personal' };
-  };
-
-  // Determine Project Health based on Tasks
-  const getProjectHealth = (projectId: string) => {
-    const projectTasks = tasks.filter(t => t.project_id === projectId);
-    if (projectTasks.length === 0) return { label: 'On Track', color: 'bg-emerald-500' };
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const overdueCount = projectTasks.filter(t => {
-      if (t.status === 'done' || !t.due_date) return false;
-      const dueDate = new Date(t.due_date);
-      dueDate.setHours(0, 0, 0, 0);
-      return dueDate < today;
-    }).length;
-
-    const highPriorityPending = projectTasks.filter(t => t.status !== 'done' && (t.priority === 'high' || t.priority === '🔴 High')).length;
-
-    if (overdueCount > 0) return { label: 'Behind Schedule', color: 'bg-red-500' };
-    if (highPriorityPending > 0) return { label: 'At Risk', color: 'bg-amber-500' };
-    return { label: 'On Track', color: 'bg-emerald-500' };
-  };
-
-  const getProjectProgress = (projectId: string) => {
-    const projectTasks = tasks.filter(t => t.project_id === projectId);
-    if (projectTasks.length === 0) return { completed: 0, total: 0, percentage: 0 };
-    const completed = projectTasks.filter(t => t.status === 'done').length;
-    const percentage = Math.round((completed / projectTasks.length) * 100);
-    return { completed, total: projectTasks.length, percentage };
-  };
-
-  const deleteProject = async (projectId: string, e: React.MouseEvent) => {
-    e.stopPropagation(); // prevent card click
-    if (!window.confirm("Are you sure you want to delete this project?")) return;
     try {
-      await axios.delete(`${API_URL}/api/v1/projects/${projectId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-      });
-      setProjects(projects.filter(p => p.id !== projectId));
+      if (editingProject) {
+        await projectsApi.update(editingProject.id, payload);
+        showSuccess("Project updated.");
+      } else {
+        await projectsApi.create(payload);
+        showSuccess("Project created.");
+      }
+      setModalOpen(false);
+      await fetchProjects();
     } catch (err) {
-      console.error("Failed to delete project", err);
-      alert("Failed to delete project. Please try again.");
+      setFormError(extractErrorMessage(err, "Failed to save project."));
+    } finally {
+      setSaving(false);
     }
   };
 
-  const filteredProjects = projects.filter(p =>
-    p.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await projectsApi.remove(deleteTarget.id);
+      setProjects((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      showSuccess("Project deleted.");
+      setDeleteTarget(null);
+    } catch (err) {
+      showError(extractErrorMessage(err, "Failed to delete project."));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const filteredProjects = projects.filter((p) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.description || "").toLowerCase().includes(q) ||
+      (p.tags || []).some((tag) => tag.toLowerCase().includes(q))
+    );
+  });
+
+  const statusStyles: Record<string, string> = {
+    planning: "bg-gray-100 text-gray-700",
+    "in-progress": "bg-indigo-50 text-indigo-700",
+    completed: "bg-emerald-50 text-emerald-700",
+    "on-hold": "bg-amber-50 text-amber-700",
+  };
 
   return (
     <div className="flex h-screen bg-gray-50 overflow-hidden relative">
-      
-      {/* Sidebar */}
       <Sidebar />
 
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-y-auto p-8 relative">
-        
-        {/* Header */}
-        <div className="flex justify-between items-center mb-8">
-          <div className="flex items-center gap-4">
-            <button onClick={() => navigate('/dashboard')} className="p-2 bg-white rounded-full shadow-sm text-indigo-500 hover:bg-gray-50">
-              <ArrowLeft size={20} />
-            </button>
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Workspaces & Portfolios</h1>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="bg-white px-4 py-2 rounded-full shadow-sm flex items-center border border-gray-100">
-              <Search size={20} className="text-gray-400 mr-2" />
-              <input
-                type="text"
-                placeholder="Search projects..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="outline-none text-sm text-gray-600 bg-transparent w-48"
-              />
-            </div>
-            <NotificationBell />
-            <div 
-              onClick={() => navigate('/settings')} 
-              className="w-10 h-10 rounded-full bg-amber-500 flex items-center justify-center text-white font-bold cursor-pointer"
+      <main className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        <PageHeader
+          title="Projects"
+          subtitle="Organize initiatives, milestones, and deliverables"
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search projects..."
+          rightSlot={
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700 transition-colors shadow-sm"
             >
-              {avatarUrl ? <img src={avatarUrl} alt="avatar" className="w-full h-full rounded-full object-cover" /> : userInitial}
-            </div>
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-lg font-semibold text-gray-800">Your Projects</h2>
-          <button 
-            onClick={() => {
-              setEditingProject(null);
-              setShowTemplateModal(true);
-            }}
-            className="flex items-center gap-2 bg-indigo-500 text-white px-4 py-2.5 rounded-xl hover:bg-indigo-600 font-bold text-sm transition-colors shadow-lg shadow-indigo-500/30"
-          >
-            <FolderPlus size={18} strokeWidth={3} />
-            New Project Template
-          </button>
-        </div>
+              <FolderPlus size={18} aria-hidden="true" />
+              New Project
+            </button>
+          }
+        />
 
         {loading ? (
-           <div className="text-center mt-10 text-gray-500 font-bold">Loading workspaces...</div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {filteredProjects.length === 0 ? (
-               <div className="col-span-full text-center text-gray-500 py-10">
-                 {searchQuery ? `No projects found matching "${searchQuery}".` : 'No projects found. Create one!'}
-               </div>
-            ) : filteredProjects.map((project, index) => {
-              const badge = getCategoryBadge(project.category);
-              const health = getProjectHealth(project.id);
-              const progress = getProjectProgress(project.id);
-              
-              // Map Priority to Color and Text
-              let priorityColor = "text-amber-600 bg-amber-50 border-amber-100";
-              let priorityText = "🟡 Medium";
-              if (project.priority === "High" || project.priority === "🔴 High") {
-                priorityColor = "text-red-600 bg-red-50 border-red-100";
-                priorityText = "🔴 High";
-              } else if (project.priority === "Low" || project.priority === "🟢 Low") {
-                priorityColor = "text-emerald-600 bg-emerald-50 border-emerald-100";
-                priorityText = "🟢 Low";
-              }
-
-              // Map Status to Color
-              const statusVal = project.status || "Planning";
-              let statusColor = "text-gray-500 bg-gray-100 border-gray-200";
-              if (statusVal === "In Progress") statusColor = "text-indigo-600 bg-indigo-50 border-indigo-100";
-              else if (statusVal === "On Hold") statusColor = "text-amber-600 bg-amber-50 border-amber-100";
-              else if (statusVal === "Completed") statusColor = "text-emerald-600 bg-emerald-50 border-emerald-100";
-              else if (statusVal === "Cancelled") statusColor = "text-red-600 bg-red-50 border-red-100";
-
-              return (
-                <div 
-                  key={project.id || index} 
-                  onClick={() => navigate(`/projects/${project.id}`)}
-                  className="bg-white p-6 rounded-3xl shadow-sm border border-gray-100 hover:shadow-lg transition-all cursor-pointer group flex flex-col relative h-full"
-                >
-                  
-                  {/* Top Row: Health, Actions & Badge */}
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full ${health.color} animate-pulse`} />
-                      <span className="text-xs font-bold text-gray-500">{health.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {/* Action Buttons (Hover) */}
-                      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                        <button 
-                          onClick={(e) => { e.stopPropagation(); setEditingProject(project); setShowTemplateModal(true); }}
-                          className="p-1.5 text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 rounded-full transition-all"
-                          title="Edit Project"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button 
-                          onClick={(e) => deleteProject(project.id, e)}
-                          className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-all"
-                          title="Delete Project"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                      <span className={`px-2.5 py-1 text-[10px] uppercase tracking-wider font-bold rounded-lg border ${badge.bg} ${badge.text} ${badge.border}`}>
-                        {badge.label}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Icon & Title */}
-                  <div className="flex items-center gap-3 mb-4">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-500 group-hover:scale-110 transition-transform shrink-0">
-                      <Folder size={24} />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-gray-900 text-lg leading-tight line-clamp-1">{project.name}</h3>
-                      <div className="flex items-center gap-2 mt-2">
-                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md border ${priorityColor}`}>
-                          {priorityText}
-                        </span>
-                        <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md border ${statusColor}`}>
-                          {statusVal}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  {project.description && (
-                    <p className="text-sm text-gray-500 line-clamp-2 mb-6 flex-1">{project.description}</p>
-                  )}
-
-                  <div className="mt-auto">
-                    <div className="flex items-center justify-between pt-4 border-t border-gray-50 mb-2">
-                      <span className="text-xs font-bold text-gray-500 flex items-center gap-1.5">
-                        <CheckCircle2 size={14} className={progress.percentage === 100 ? "text-emerald-500" : "text-gray-400"} />
-                        {progress.percentage}% Completed
-                      </span>
-                      <span className="text-xs font-bold text-gray-400">
-                        {progress.completed}/{progress.total} Tasks
-                      </span>
-                    </div>
-                    <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                      <div 
-                        className={`h-full rounded-full transition-all duration-500 ${progress.percentage === 100 ? "bg-emerald-500" : "bg-indigo-500"}`}
-                        style={{ width: `${progress.percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="flex-1 flex items-center justify-center text-indigo-600 font-bold">
+            Loading projects...
           </div>
-        )}
-
-        {/* Create Project Modal */}
-        {showTemplateModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-[480px] overflow-hidden animate-in zoom-in-95 duration-200">
-              
-              <div className="bg-indigo-50 p-6 relative">
-                <button 
-                  onClick={() => setShowTemplateModal(false)}
-                  className="absolute top-4 right-4 p-2 text-indigo-500 hover:bg-indigo-100 rounded-full transition-colors"
-                >
-                  <X size={20} />
-                </button>
-                <div className="flex items-center gap-4">
-                  <div className="w-12 h-12 bg-indigo-500 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
-                    <FolderPlus size={24} />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-gray-900">{editingProject ? "Edit Project" : "Create New Project"}</h2>
-                    <p className="text-sm font-semibold text-indigo-500">{editingProject ? "Update workspace details" : "Start a new workspace"}</p>
-                  </div>
-                </div>
-              </div>
-
-              <form 
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    const formData = new FormData(e.currentTarget);
-                    const payload = {
-                      name: formData.get("name") as string,
-                      category: formData.get("category") as string,
-                      description: formData.get("description") as string,
-                      priority: formData.get("priority") as string,
-                      status: formData.get("status") as string
-                    };
-                    if (editingProject) {
-                      await axios.put(`${API_URL}/api/v1/projects/${editingProject.id}`, payload, {
-                        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-                      });
-                    } else {
-                      await axios.post(`${API_URL}/api/v1/projects`, payload, {
-                        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
-                      });
-                    }
-                    setShowTemplateModal(false);
-                    setEditingProject(null);
-                    // Refresh data
-                    const token = localStorage.getItem('token');
-                    const projRes = await axios.get(`${API_URL}/api/v1/projects`, { headers: { Authorization: `Bearer ${token}` } });
-                    setProjects(projRes.data);
-                  } catch (err) {
-                    console.error("Failed to create project", err);
-                    alert("Failed to create project. Please try again.");
-                  }
-                }}
-                className="p-6"
+        ) : filteredProjects.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center border border-gray-100 shadow-xs">
+            <Folder size={44} className="mx-auto text-indigo-200 mb-3" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-gray-900">No projects found</h2>
+            <p className="text-sm text-gray-500 mt-1 mb-5">
+              {searchQuery
+                ? "Try clearing your search filter."
+                : "Create your first project to organize tasks and milestones."}
+            </p>
+            {!searchQuery && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-bold hover:bg-indigo-700"
               >
-                <div className="flex flex-col gap-5">
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">Project Name</label>
-                    <input
-                      name="name"
-                      required
-                      autoFocus
-                      type="text"
-                      defaultValue={editingProject?.name || ""}
-                      placeholder="E.g., Website Redesign"
-                      className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-medium"
-                    />
-                  </div>
-                  
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">Category</label>
-                    <select
-                      name="category"
-                      required
-                      defaultValue={editingProject?.category || "Personal"}
-                      className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-medium text-gray-700"
+                Create Project
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {filteredProjects.map((project) => (
+              <article
+                key={project.id}
+                onClick={() => navigate(`/projects/${project.id}`)}
+                className="bg-white rounded-3xl p-6 border border-gray-100 shadow-xs hover:shadow-md hover:border-indigo-200 transition-all cursor-pointer flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <span
+                      className={`text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg ${
+                        statusStyles[project.status] || statusStyles.planning
+                      }`}
                     >
-                      <option value="Personal">Personal</option>
-                      <option value="Academic">Academic</option>
-                      <option value="Startup">Startup</option>
-                      <option value="Client">Client</option>
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">Priority</label>
-                      <select
-                        name="priority"
-                        required
-                        defaultValue={editingProject?.priority || "Medium"}
-                        className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-medium text-gray-700"
+                      {project.status.replace("-", " ")}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={(e) => openEditModal(e, project)}
+                        aria-label={`Edit project ${project.name}`}
+                        className="p-1.5 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                       >
-                        <option value="Low">🟢 Low</option>
-                        <option value="Medium">🟡 Medium</option>
-                        <option value="High">🔴 High</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">Status</label>
-                      <select
-                        name="status"
-                        required
-                        defaultValue={editingProject?.status || "Planning"}
-                        className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-medium text-gray-700"
+                        <Edit2 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget(project);
+                        }}
+                        aria-label={`Delete project ${project.name}`}
+                        className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                       >
-                        <option value="Planning">Planning</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="On Hold">On Hold</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Cancelled">Cancelled</option>
-                      </select>
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">Description (Optional)</label>
-                    <textarea
-                      name="description"
-                      rows={3}
-                      defaultValue={editingProject?.description || ""}
-                      placeholder="Brief description of the project..."
-                      className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm font-medium resize-none"
-                    />
-                  </div>
+                  <h2 className="text-lg font-bold text-gray-900 mb-2 group-hover:text-indigo-700 transition-colors">
+                    {project.name}
+                  </h2>
+                  <p className="text-sm text-gray-500 line-clamp-2 mb-4">
+                    {project.description || "No description provided."}
+                  </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 mt-8">
-                  <button
-                    type="button"
-                    onClick={() => { setShowTemplateModal(false); setEditingProject(null); }}
-                    className="px-5 py-2.5 rounded-xl text-sm font-bold text-gray-500 hover:bg-gray-100 transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-indigo-500 hover:bg-indigo-600 shadow-lg shadow-indigo-500/30 transition-all"
-                  >
-                    {editingProject ? "Save Changes" : "Create Project"}
-                  </button>
+                <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(project.tags || []).slice(0, 3).map((tag) => (
+                      <span
+                        key={tag}
+                        className="text-[11px] font-bold bg-gray-100 text-gray-600 px-2 py-0.5 rounded"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                  {project.due_date && (
+                    <span className="flex items-center gap-1 text-xs font-bold text-gray-500">
+                      <Calendar size={12} aria-hidden="true" />
+                      {formatDisplayDate(project.due_date)}
+                    </span>
+                  )}
                 </div>
-              </form>
-            </div>
+              </article>
+            ))}
           </div>
         )}
-      </div>
+      </main>
+
+      <Dialog
+        open={modalOpen}
+        onClose={saving ? undefined : () => setModalOpen(false)}
+        maxWidth="sm"
+        fullWidth
+        aria-labelledby="project-modal-title"
+        PaperProps={{ sx: { borderRadius: "24px", p: 1 } }}
+      >
+        <DialogTitle
+          id="project-modal-title"
+          sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 800 }}
+        >
+          <span>{editingProject ? "Edit Project" : "Create New Project"}</span>
+          <IconButton
+            onClick={() => setModalOpen(false)}
+            disabled={saving}
+            aria-label="Close project dialog"
+            size="small"
+          >
+            <X size={20} />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent>
+          {formError && (
+            <Alert severity="error" onClose={() => setFormError(null)} sx={{ mb: 2, borderRadius: "12px" }}>
+              {formError}
+            </Alert>
+          )}
+          <form onSubmit={handleSave} className="flex flex-col gap-4 mt-1">
+            <div>
+              <label htmlFor="proj-name-input" className="block text-sm font-bold text-gray-700 mb-1">
+                Project Name *
+              </label>
+              <input
+                id="proj-name-input"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="proj-desc-input" className="block text-sm font-bold text-gray-700 mb-1">
+                Description
+              </label>
+              <textarea
+                id="proj-desc-input"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="proj-status-select" className="block text-sm font-bold text-gray-700 mb-1">
+                  Status
+                </label>
+                <select
+                  id="proj-status-select"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="planning">Planning</option>
+                  <option value="in-progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                  <option value="on-hold">On Hold</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="proj-priority-select" className="block text-sm font-bold text-gray-700 mb-1">
+                  Priority
+                </label>
+                <select
+                  id="proj-priority-select"
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="proj-due-input" className="block text-sm font-bold text-gray-700 mb-1">
+                  Due Date
+                </label>
+                <input
+                  id="proj-due-input"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="proj-tags-input" className="block text-sm font-bold text-gray-700 mb-1">
+                  Tags (comma-separated)
+                </label>
+                <input
+                  id="proj-tags-input"
+                  type="text"
+                  value={tagsInput}
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  placeholder="web, q4, design"
+                  className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                disabled={saving}
+                className="px-4 py-2 rounded-xl text-sm font-bold text-gray-600 hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {saving ? "Saving..." : editingProject ? "Save Project" : "Create Project"}
+              </button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete Project"
+        description={`Deleting "${deleteTarget?.name || ""}" will permanently remove this project and all of its tasks, milestones, and activity history.`}
+        confirmLabel="Delete Project"
+        loading={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

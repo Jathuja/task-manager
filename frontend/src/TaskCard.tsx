@@ -1,65 +1,93 @@
 import React from "react";
 import { Draggable } from "@hello-pangea/dnd";
-import { Clock, Edit2 } from "lucide-react";
-import { Task } from "./types";
+import { Calendar, Edit2 } from "lucide-react";
+import { Project, Task } from "./types";
+import { formatDisplayDate, isDateOnlyOverdue } from "./utils/date";
 
 interface TaskCardProps {
   task: Task;
   index: number;
-  project?: any;
-  onEdit?: (task: Task) => void;
+  project?: Project;
+  onEdit: (task: Task) => void;
 }
 
-const statusStyles: Record<string, { bg: string, borderLeft: string, text: string, iconColor: string }> = {
-  "todo": { bg: 'bg-[#F2F4FD]', borderLeft: 'border-l-[#5C55D9]', text: 'text-[#3E438B]', iconColor: 'text-[#5C55D9]' },
-  "in-progress": { bg: 'bg-[#FDF4E7]', borderLeft: 'border-l-[#F9A826]', text: 'text-[#B07C1F]', iconColor: 'text-[#F9A826]' },
-  "done": { bg: 'bg-[#E3F8F5]', borderLeft: 'border-l-[#02B895]', text: 'text-[#01886D]', iconColor: 'text-[#02B895]' },
-};
-
 export default function TaskCard({ task, index, project, onEdit }: TaskCardProps) {
-  const style = statusStyles[task.status] || statusStyles["todo"];
+  const priorityColors: Record<string, string> = {
+    high: "bg-red-50 text-red-700 border-red-200",
+    medium: "bg-amber-50 text-amber-700 border-amber-200",
+    low: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  };
+  const overdue = isDateOnlyOverdue(task.due_date, task.status);
 
   return (
-    <Draggable draggableId={task.id.toString()} index={index}>
+    <Draggable draggableId={String(task.id)} index={index}>
       {(provided, snapshot) => (
         <div
           ref={provided.innerRef}
           {...provided.draggableProps}
           {...provided.dragHandleProps}
-          className={`
-            mb-4 p-4 rounded-xl shadow-sm border border-transparent border-l-4
-            ${style.bg} ${style.borderLeft}
-            transition-all duration-200 group
-            ${snapshot.isDragging ? 'shadow-xl scale-[1.02] rotate-2 ring-2 ring-indigo-500/20 z-50' : 'hover:shadow-md z-10'}
-          `}
+          className={`bg-white p-4 rounded-2xl border transition-all duration-200 group ${
+            snapshot.isDragging
+              ? "shadow-xl border-indigo-400 scale-[1.02] rotate-1"
+              : "border-gray-100 shadow-sm hover:shadow-md hover:border-indigo-200"
+          }`}
         >
-          {/* Header with Title and Edit Button */}
-          <div className="flex justify-between items-start gap-2 mb-3">
-            <h4 className={`font-bold leading-snug text-sm ${style.text}`}>
-              {task.title}
-            </h4>
-            {onEdit && (
-              <button 
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit(task);
-                }}
-                className="opacity-0 group-hover:opacity-100 p-1 text-gray-400 hover:text-indigo-500 hover:bg-indigo-50 rounded-full transition-all shrink-0"
-              >
-                <Edit2 size={14} />
-              </button>
-            )}
+          <div className="flex justify-between items-start gap-2 mb-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              {project ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 max-w-[140px] truncate">
+                  {project.name}
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-gray-100 text-gray-600">
+                  Independent
+                </span>
+              )}
+              {task.category && task.category !== "Uncategorized" && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-100">
+                  {task.category}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(task);
+              }}
+              aria-label={`Edit task ${task.title}`}
+              className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 p-1 text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              title="Edit Task"
+            >
+              <Edit2 size={14} />
+            </button>
           </div>
 
-          {/* Footer (Date & Project) */}
-          <div className="flex items-center gap-2 mt-2 flex-wrap">
-            <div className={`flex items-center gap-1.5 text-[11px] font-bold ${style.iconColor} bg-white/50 px-2 py-1 rounded-md w-fit`}>
-              <Clock size={12} strokeWidth={2.5} />
-              <span>{task.due_date || "No Deadline"}</span>
-            </div>
-            {project && (
-              <div className="flex items-center gap-1 text-[10px] font-extrabold text-indigo-600 bg-indigo-50 px-2 py-1 rounded-md w-fit">
-                <span>🔵 {project.name}</span>
+          <h4 className="font-bold text-gray-900 text-sm mb-1.5 leading-snug">{task.title}</h4>
+          {task.description && (
+            <p className="text-xs text-gray-500 line-clamp-2 mb-3 leading-relaxed">
+              {task.description}
+            </p>
+          )}
+
+          <div className="flex justify-between items-center pt-2.5 border-t border-gray-50 mt-2">
+            <span
+              className={`text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                priorityColors[task.priority] || priorityColors.medium
+              }`}
+            >
+              {task.priority}
+            </span>
+
+            {task.due_date && (
+              <div
+                className={`flex items-center gap-1 text-xs font-bold ${
+                  overdue ? "text-red-600" : "text-gray-500"
+                }`}
+              >
+                <Calendar size={12} aria-hidden="true" />
+                <span>{formatDisplayDate(task.due_date)}</span>
               </div>
             )}
           </div>

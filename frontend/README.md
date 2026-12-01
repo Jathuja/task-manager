@@ -1,70 +1,29 @@
-# Getting Started with Create React App
+# PlanNex Web Frontend
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+React + TypeScript + Vite web application for PlanNex.
 
-## Available Scripts
+## Environment Variables
 
-In the project directory, you can run:
+Copy `frontend/.env.example` to `frontend/.env.local` for local development:
 
-### `npm start`
+- `VITE_API_URL` (or fallback `REACT_APP_API_URL`): Base URL of the PlanNex FastAPI backend (default `http://localhost:8000`, without trailing slash).
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+Use matching hostnames between frontend and backend (e.g., `http://localhost:3000` and `http://localhost:8000`) so `SameSite=Lax` `HttpOnly` refresh and OAuth transaction cookies are sent on browser requests.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+## Security & Authentication Design
 
-### `npm test`
+- JWT access tokens are kept strictly **in memory** (`localStorage` and `sessionStorage` are never used for tokens).
+- Refresh tokens are managed via `HttpOnly` cookies (`plannex_refresh_token`) using `withCredentials: true` and `X-Auth-Transport: cookie`.
+- Concurrent `401` responses share a single-flight `/auth/refresh` request coordinated across tabs with `BroadcastChannel`, `storage` events, and the Web Locks API (`navigator.locks`).
+- Email verification (`/verify-email`) requires explicit `POST /auth/verify-email` confirmation so link-prefetch scanners do not burn tokens.
+- Google OAuth callback (`/auth/callback`) exchanges single-use `?code=` handoff codes via `POST /auth/google/exchange`.
+- Real-time notifications fetch a short-lived single-use ticket (`POST /api/v1/alerts/ws-ticket`) before opening WebSockets.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Scripts
 
-### `npm run build`
-
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- `npm run dev` / `npm start`: Start Vite development server on `http://localhost:3000`.
+- `npm run lint`: Run ESLint across `src/`.
+- `npm test`: Run Vitest + React Testing Library unit/component suites.
+- `npm run build`: Run `tsc --noEmit` and Vite production build (`build/`).
+- `npm audit`: Verify 0 known npm vulnerabilities.
+- `npm run build` output includes `public/_redirects`, and `frontend/Dockerfile` + `frontend/nginx.conf` configure SPA fallback routing for deep links (`/verify-email`, `/reset-password`, `/projects/:id`, etc.) with security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
