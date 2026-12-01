@@ -130,7 +130,13 @@ def create_app(
         allow_origins=app_settings.cors_allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Requested-With"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Auth-Transport",
+            "X-Request-ID",
+            "X-Requested-With",
+        ],
     )
     fastapi_app.add_middleware(SecurityHeadersMiddleware)
     fastapi_app.add_middleware(RequestCorrelationMiddleware)
