@@ -216,10 +216,20 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 max-w-6xl">
           {/* Profile & Avatar */}
           <section className="xl:col-span-2 bg-white rounded-3xl p-6 sm:p-8 border border-gray-100 shadow-xs">
-            <h2 className="text-lg font-bold text-gray-900 mb-6 flex items-center gap-2">
-              <UserIcon size={20} className="text-indigo-600" aria-hidden="true" />
-              Profile Information
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <UserIcon size={20} className="text-indigo-600" aria-hidden="true" />
+                Profile Information
+              </h2>
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                Sign-in:{" "}
+                {user?.auth_provider === "google"
+                  ? "Google Account"
+                  : user?.auth_provider === "local+google" || user?.auth_provider === "both"
+                  ? "Google & Password"
+                  : "Email & Password"}
+              </span>
+            </div>
 
             {profileError && (
               <Alert severity="error" onClose={() => setProfileError(null)} sx={{ mb: 3, borderRadius: "12px" }}>

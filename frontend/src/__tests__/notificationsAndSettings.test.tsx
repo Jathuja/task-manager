@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { vi, type Mocked } from "vitest";
 import { AuthContext } from "../AuthContext";
 import InboxPage from "../InboxPage";
 import { NotificationProvider } from "../NotificationContext";
@@ -8,30 +9,30 @@ import SettingsPage from "../SettingsPage";
 import { alertsApi, authApi, userApi } from "../api/services";
 import { ToastProvider } from "../context/ToastContext";
 
-jest.mock("../api/services", () => ({
+vi.mock("../api/services", () => ({
   alertsApi: {
-    list: jest.fn(),
-    createWsTicket: jest.fn(),
-    markRead: jest.fn(),
-    dismiss: jest.fn(),
-    clearAll: jest.fn(),
+    list: vi.fn(),
+    createWsTicket: vi.fn(),
+    markRead: vi.fn(),
+    dismiss: vi.fn(),
+    clearAll: vi.fn(),
   },
   authApi: {
-    resendVerification: jest.fn(),
+    resendVerification: vi.fn(),
   },
   userApi: {
-    updateMe: jest.fn(),
-    uploadProfilePicture: jest.fn(),
+    updateMe: vi.fn(),
+    uploadProfilePicture: vi.fn(),
   },
 }));
 
-const mockedAlertsApi = alertsApi as jest.Mocked<typeof alertsApi>;
-const mockedAuthApi = authApi as jest.Mocked<typeof authApi>;
-const mockedUserApi = userApi as jest.Mocked<typeof userApi>;
+const mockedAlertsApi = alertsApi as Mocked<typeof alertsApi>;
+const mockedAuthApi = authApi as Mocked<typeof authApi>;
+const mockedUserApi = userApi as Mocked<typeof userApi>;
 
 describe("Notifications & Settings", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedAlertsApi.list.mockResolvedValue([
       {
         id: "a1",
@@ -63,11 +64,11 @@ describe("Notifications & Settings", () => {
             user: { id: "u1", username: "alice", email: "alice@example.com" },
             loading: false,
             sessionMessage: null,
-            clearSessionMessage: jest.fn(),
-            loginWithToken: jest.fn(),
-            refreshUser: jest.fn(),
-            updateLocalUser: jest.fn(),
-            logout: jest.fn(),
+            clearSessionMessage: vi.fn(),
+            loginWithToken: vi.fn(),
+            refreshUser: vi.fn(),
+            updateLocalUser: vi.fn(),
+            logout: vi.fn(),
           }}
         >
           <NotificationProvider>
@@ -117,11 +118,11 @@ describe("Notifications & Settings", () => {
             },
             loading: false,
             sessionMessage: null,
-            clearSessionMessage: jest.fn(),
-            loginWithToken: jest.fn(),
-            refreshUser: jest.fn(),
-            updateLocalUser: jest.fn(),
-            logout: jest.fn(),
+            clearSessionMessage: vi.fn(),
+            loginWithToken: vi.fn(),
+            refreshUser: vi.fn(),
+            updateLocalUser: vi.fn(),
+            logout: vi.fn(),
           }}
         >
           <NotificationProvider>

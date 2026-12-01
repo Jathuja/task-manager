@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi, type Mocked } from "vitest";
 import AuthCallback from "../AuthCallback";
 import { AuthContext } from "../AuthContext";
 import Login from "../Login";
@@ -9,29 +10,29 @@ import VerifyEmailPage from "../VerifyEmailPage";
 import { authApi } from "../api/services";
 import { ToastProvider } from "../context/ToastContext";
 
-jest.mock("../api/services", () => ({
+vi.mock("../api/services", () => ({
   authApi: {
-    login: jest.fn(),
-    register: jest.fn(),
-    verifyEmail: jest.fn(),
-    resendVerification: jest.fn(),
-    forgotPassword: jest.fn(),
-    resetPassword: jest.fn(),
-    getGoogleStatus: jest.fn(),
-    getGoogleLoginUrl: jest.fn(() => "http://localhost:8000/auth/google/login"),
-    exchangeGoogleCode: jest.fn(),
+    login: vi.fn(),
+    register: vi.fn(),
+    verifyEmail: vi.fn(),
+    resendVerification: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
+    getGoogleStatus: vi.fn(),
+    getGoogleLoginUrl: vi.fn(() => "http://localhost:8000/auth/google/login"),
+    exchangeGoogleCode: vi.fn(),
   },
 }));
 
-const mockedAuthApi = authApi as jest.Mocked<typeof authApi>;
+const mockedAuthApi = authApi as Mocked<typeof authApi>;
 
 function renderWithProviders(ui: React.ReactElement, initialEntries = ["/"]) {
-  const loginWithToken = jest.fn().mockResolvedValue({
+  const loginWithToken = vi.fn().mockResolvedValue({
     id: "u1",
     username: "alice",
     email: "alice@example.com",
   });
-  const refreshUser = jest.fn().mockResolvedValue(null);
+  const refreshUser = vi.fn().mockResolvedValue(null);
 
   return {
     loginWithToken,
@@ -43,11 +44,11 @@ function renderWithProviders(ui: React.ReactElement, initialEntries = ["/"]) {
             user: null,
             loading: false,
             sessionMessage: null,
-            clearSessionMessage: jest.fn(),
+            clearSessionMessage: vi.fn(),
             loginWithToken,
             refreshUser,
-            updateLocalUser: jest.fn(),
-            logout: jest.fn(),
+            updateLocalUser: vi.fn(),
+            logout: vi.fn(),
           }}
         >
           <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
@@ -59,7 +60,7 @@ function renderWithProviders(ui: React.ReactElement, initialEntries = ["/"]) {
 
 describe("Authentication flows", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedAuthApi.getGoogleStatus.mockResolvedValue({ configured: false });
   });
 

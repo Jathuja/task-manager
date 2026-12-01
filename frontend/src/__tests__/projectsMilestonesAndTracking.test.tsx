@@ -1,6 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi, type Mocked } from "vitest";
 import { AuthContext } from "../AuthContext";
 import Dashboard from "../Dashboard";
 import ProjectDetailsPage from "../ProjectDetailsPage";
@@ -14,36 +15,36 @@ import {
 } from "../api/services";
 import { ToastProvider } from "../context/ToastContext";
 
-jest.mock("../api/services", () => ({
+vi.mock("../api/services", () => ({
   projectsApi: {
-    list: jest.fn(),
-    getById: jest.fn(),
+    list: vi.fn(),
+    getById: vi.fn(),
   },
   tasksApi: {
-    list: jest.fn(),
-    remove: jest.fn(),
-    update: jest.fn(),
-    progress: jest.fn(),
+    list: vi.fn(),
+    remove: vi.fn(),
+    update: vi.fn(),
+    progress: vi.fn(),
   },
   milestonesApi: {
-    list: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-    remove: jest.fn(),
+    list: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
   },
   activityApi: {
-    list: jest.fn(),
+    list: vi.fn(),
   },
   analyticsApi: {
-    monthlyTasks: jest.fn(),
+    monthlyTasks: vi.fn(),
   },
 }));
 
-const mockedProjectsApi = projectsApi as jest.Mocked<typeof projectsApi>;
-const mockedTasksApi = tasksApi as jest.Mocked<typeof tasksApi>;
-const mockedMilestonesApi = milestonesApi as jest.Mocked<typeof milestonesApi>;
-const mockedActivityApi = activityApi as jest.Mocked<typeof activityApi>;
-const mockedAnalyticsApi = analyticsApi as jest.Mocked<typeof analyticsApi>;
+const mockedProjectsApi = projectsApi as Mocked<typeof projectsApi>;
+const mockedTasksApi = tasksApi as Mocked<typeof tasksApi>;
+const mockedMilestonesApi = milestonesApi as Mocked<typeof milestonesApi>;
+const mockedActivityApi = activityApi as Mocked<typeof activityApi>;
+const mockedAnalyticsApi = analyticsApi as Mocked<typeof analyticsApi>;
 
 function renderAuthed(ui: React.ReactElement, initialEntries = ["/"]) {
   return render(
@@ -53,11 +54,11 @@ function renderAuthed(ui: React.ReactElement, initialEntries = ["/"]) {
           user: { id: "u1", username: "alice", email: "alice@example.com", full_name: "Alice" },
           loading: false,
           sessionMessage: null,
-          clearSessionMessage: jest.fn(),
-          loginWithToken: jest.fn(),
-          refreshUser: jest.fn(),
-          updateLocalUser: jest.fn(),
-          logout: jest.fn(),
+          clearSessionMessage: vi.fn(),
+          loginWithToken: vi.fn(),
+          refreshUser: vi.fn(),
+          updateLocalUser: vi.fn(),
+          logout: vi.fn(),
         }}
       >
         <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
@@ -68,7 +69,7 @@ function renderAuthed(ui: React.ReactElement, initialEntries = ["/"]) {
 
 describe("Projects, Milestones, Tracking, and Dashboard", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   test("Dashboard fetches monthly analytics and confirms task deletion with ConfirmDialog", async () => {

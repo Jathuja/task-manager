@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import {
   clearAccessToken,
   getAccessToken,
@@ -10,7 +11,7 @@ import { formatLocalDateISO, isDateOnlyOverdue, parseLocalDateOnly } from "../ut
 describe("Token & date utilities", () => {
   afterEach(() => {
     clearAccessToken();
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     window.localStorage.clear();
   });
 
@@ -24,7 +25,7 @@ describe("Token & date utilities", () => {
   });
 
   test("single-flight refresh deduplicates concurrent refresh calls", async () => {
-    const postSpy = jest.spyOn(refreshClient, "post").mockResolvedValue({
+    const postSpy = vi.spyOn(refreshClient, "post").mockResolvedValue({
       data: { access_token: "fresh-access-123", token_type: "bearer" },
     });
 

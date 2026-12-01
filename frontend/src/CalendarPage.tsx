@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Calendar as CalendarIcon, ChevronLeft, ChevronRight, LayoutGrid } from "lucide-react";
 import { Calendar, dateFnsLocalizer, View } from "react-big-calendar";
-import format from "date-fns/format";
-import getDay from "date-fns/getDay";
-import enUS from "date-fns/locale/en-US";
-import parse from "date-fns/parse";
-import startOfWeek from "date-fns/startOfWeek";
+import { format, getDay, parse, startOfWeek } from "date-fns";
+import { enUS } from "date-fns/locale/en-US";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import { useNavigate } from "react-router-dom";
 import AddTaskModal from "./AddTaskModal";

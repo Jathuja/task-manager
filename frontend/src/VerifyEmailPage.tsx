@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { Alert, Box, Button, TextField, Typography } from "@mui/material";
-import { CheckCircleOutline, MarkEmailRead, TaskAlt } from "@mui/icons-material";
+import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
+import MarkEmailRead from "@mui/icons-material/MarkEmailRead";
+import TaskAlt from "@mui/icons-material/TaskAlt";
 import { useAuth } from "./AuthContext";
 import { authApi } from "./api/services";
 import { useToast } from "./context/ToastContext";

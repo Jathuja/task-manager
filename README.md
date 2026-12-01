@@ -5,7 +5,7 @@ PlanNex is a cross-platform personal task, milestone, and project management app
 ## Architecture
 
 - **Backend (`backend/`):** Python 3.13, FastAPI, Pydantic v2, PyMongo async driver, Argon2id/bcrypt password verification, short-lived JWT access tokens + rotating `HttpOnly` refresh cookies, PKCE Google OAuth 2.0 / OIDC with single-use handoff codes and browser transaction binding, SMTP email verification & password recovery, validated local avatar storage, deadline alert scheduler, and ticket-authenticated WebSockets.
-- **Web Frontend (`frontend/`):** React 19, TypeScript, Tailwind CSS, Material UI, Axios (in-memory access tokens + single-flight `HttpOnly` cookie refresh + cross-tab Web Locks coordination), React Router v7, Recharts, React Big Calendar, and drag-and-drop Kanban.
+- **Web Frontend (`frontend/`):** React 19, TypeScript, Vite 8 + Vitest 5, Tailwind CSS, Material UI, Axios (in-memory access tokens + single-flight `HttpOnly` cookie refresh + cross-tab Web Locks coordination), React Router v7, Recharts, React Big Calendar, and drag-and-drop Kanban.
 - **Mobile App (`mobile/`):** Flutter & Dart (preserved unchanged; see [docs/CLIENT_INTEGRATION.md](docs/CLIENT_INTEGRATION.md) for remaining mobile sync items).
 
 ## Quick Start (Docker Compose)
@@ -17,11 +17,11 @@ docker compose config
 docker compose up --build -d
 ```
 
-- Web App: `http://127.0.0.1:3000`
-- Backend API & Docs: `http://127.0.0.1:8000` / `http://127.0.0.1:8000/docs`
+- Web App: `http://localhost:3000`
+- Backend API & Docs: `http://localhost:8000` / `http://localhost:8000/docs`
 - Mailpit UI: `http://127.0.0.1:8025`
 
-> Tip: When running locally outside Docker (`npm start` on `http://localhost:3000` + Uvicorn on `http://localhost:8000`), use matching hostnames (`localhost` for both or `127.0.0.1` for both) so `SameSite=Lax` auth cookies apply seamlessly.
+> Tip: Always access the Web App and Backend using matching hostnames (`http://localhost:3000` with `http://localhost:8000`, or both `127.0.0.1`) so `SameSite=Lax` auth cookies apply seamlessly.
 
 ## Local Development
 
@@ -57,11 +57,13 @@ npm start
   ruff check . && ruff format --check .
   python -m pytest -v
   ```
-- **Frontend unit & component tests + strict CI build:**
+- **Frontend lint, unit/component tests, and production Vite build:**
   ```bash
   cd frontend
-  CI=true npm test -- --watchAll=false
-  CI=true npm run build
+  npm audit
+  npm run lint
+  npm test
+  npm run build
   ```
 - **Full-stack Playwright browser E2E suite:**
   ```bash

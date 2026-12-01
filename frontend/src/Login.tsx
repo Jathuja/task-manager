@@ -10,7 +10,9 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { TaskAlt, Visibility, VisibilityOff } from "@mui/icons-material";
+import TaskAlt from "@mui/icons-material/TaskAlt";
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { useAuth } from "./AuthContext";
 import { authApi } from "./api/services";
 import { useToast } from "./context/ToastContext";

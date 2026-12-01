@@ -93,4 +93,4 @@ The following security fixes intentionally reject insecure legacy flows and **wi
 - **Refresh-token interceptor (React & Flutter):** Store `refresh_token` securely (`FlutterSecureStorage` on mobile; `HttpOnly` cookie or memory/refresh flow on web) and automatically retry once via `POST /auth/refresh` when receiving `401`.
 - **Single-project detail & milestone support (React & Flutter):** `ProjectDetailsPage.tsx` can fetch `GET /api/v1/projects/${id}` directly; Flutter `TaskModel` can optionally include `milestone_id`.
 - **Notification deletion (React):** Update `NotificationContext.tsx` `deleteNotif` to call `DELETE /api/v1/alerts/${id}` so dismissed notifications persist across refreshes.
-- **Configurable API Base URL (React & Flutter):** Replace hardcoded `http://127.0.0.1:8000` in React with `process.env.REACT_APP_API_URL` (`ws://` / `wss://` derived dynamically) and use `--dart-define=API_BASE_URL=...` in Flutter.
+- **Configurable API Base URL (React & Flutter):** React reads `import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL` (`ws://` / `wss://` derived dynamically) and Flutter uses `--dart-define=API_BASE_URL=...`.

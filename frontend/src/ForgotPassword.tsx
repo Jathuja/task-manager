@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { Alert, Box, Button, TextField, Typography } from "@mui/material";
-import { CheckCircleOutline, TaskAlt } from "@mui/icons-material";
+import CheckCircleOutline from "@mui/icons-material/CheckCircleOutline";
+import TaskAlt from "@mui/icons-material/TaskAlt";
 import { authApi } from "./api/services";
 import { extractErrorMessage } from "./utils/errors";
 

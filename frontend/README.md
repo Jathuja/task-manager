@@ -1,12 +1,12 @@
 # PlanNex Web Frontend
 
-React + TypeScript web application for PlanNex.
+React + TypeScript + Vite web application for PlanNex.
 
 ## Environment Variables
 
 Copy `frontend/.env.example` to `frontend/.env.local` for local development:
 
-- `REACT_APP_API_URL`: Base URL of the PlanNex FastAPI backend (default `http://localhost:8000`, without trailing slash).
+- `VITE_API_URL` (or fallback `REACT_APP_API_URL`): Base URL of the PlanNex FastAPI backend (default `http://localhost:8000`, without trailing slash).
 
 Use matching hostnames between frontend and backend (e.g., `http://localhost:3000` and `http://localhost:8000`) so `SameSite=Lax` `HttpOnly` refresh and OAuth transaction cookies are sent on browser requests.
 
@@ -21,7 +21,9 @@ Use matching hostnames between frontend and backend (e.g., `http://localhost:300
 
 ## Scripts
 
-- `npm start`: Start CRA development server on `http://localhost:3000`.
-- `CI=true npm test -- --watchAll=false`: Run React Testing Library unit/component suites.
-- `CI=true npm run build`: Run TypeScript check, ESLint (warnings fail build in CI mode), and production bundle.
-- `npm run build` output includes `public/_redirects`, and `frontend/Dockerfile` + `frontend/nginx.conf` configure SPA fallback routing for deep links (`/verify-email`, `/reset-password`, `/projects/:id`, etc.).
+- `npm run dev` / `npm start`: Start Vite development server on `http://localhost:3000`.
+- `npm run lint`: Run ESLint across `src/`.
+- `npm test`: Run Vitest + React Testing Library unit/component suites.
+- `npm run build`: Run `tsc --noEmit` and Vite production build (`build/`).
+- `npm audit`: Verify 0 known npm vulnerabilities.
+- `npm run build` output includes `public/_redirects`, and `frontend/Dockerfile` + `frontend/nginx.conf` configure SPA fallback routing for deep links (`/verify-email`, `/reset-password`, `/projects/:id`, etc.) with security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).

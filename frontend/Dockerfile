@@ -6,10 +6,12 @@ RUN npm ci --no-audit --no-fund
 
 COPY public ./public
 COPY src ./src
-COPY tsconfig.json tailwind.config.js postcss.config.js ./
+COPY index.html vite.config.ts tsconfig.json tailwind.config.js postcss.config.js ./
 
 ARG REACT_APP_API_URL=http://localhost:8000
+ARG VITE_API_URL=http://localhost:8000
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
+ENV VITE_API_URL=$VITE_API_URL
 ENV CI=true
 
 RUN npm run build

@@ -159,6 +159,7 @@ def main() -> int:
         build_env = {
             **os.environ,
             "CI": "true",
+            "VITE_API_URL": f"http://127.0.0.1:{API_PORT}",
             "REACT_APP_API_URL": f"http://127.0.0.1:{API_PORT}",
         }
         subprocess.run(["npm", "run", "build"], cwd=FRONTEND_DIR, env=build_env, check=True)

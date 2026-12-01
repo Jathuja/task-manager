@@ -10,7 +10,10 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { MarkEmailRead, TaskAlt, Visibility, VisibilityOff } from "@mui/icons-material";
+import MarkEmailRead from "@mui/icons-material/MarkEmailRead";
+import TaskAlt from "@mui/icons-material/TaskAlt";
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import { authApi } from "./api/services";
 import { useToast } from "./context/ToastContext";
 import { GoogleAuthStatus } from "./types";

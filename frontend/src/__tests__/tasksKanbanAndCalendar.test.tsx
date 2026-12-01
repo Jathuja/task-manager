@@ -1,28 +1,29 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { vi, type Mocked } from "vitest";
 import AddTaskModal from "../AddTaskModal";
 import KanbanBoard from "../KanbanBoard";
 import { milestonesApi, projectsApi, tasksApi } from "../api/services";
 import { ToastProvider } from "../context/ToastContext";
 import { Milestone, Project, Task } from "../types";
 
-jest.mock("../api/services", () => ({
+vi.mock("../api/services", () => ({
   projectsApi: {
-    list: jest.fn(),
+    list: vi.fn(),
   },
   milestonesApi: {
-    list: jest.fn(),
+    list: vi.fn(),
   },
   tasksApi: {
-    create: jest.fn(),
-    update: jest.fn(),
-    reorder: jest.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    reorder: vi.fn(),
   },
 }));
 
-const mockedProjectsApi = projectsApi as jest.Mocked<typeof projectsApi>;
-const mockedMilestonesApi = milestonesApi as jest.Mocked<typeof milestonesApi>;
-const mockedTasksApi = tasksApi as jest.Mocked<typeof tasksApi>;
+const mockedProjectsApi = projectsApi as Mocked<typeof projectsApi>;
+const mockedMilestonesApi = milestonesApi as Mocked<typeof milestonesApi>;
+const mockedTasksApi = tasksApi as Mocked<typeof tasksApi>;
 
 const sampleProjects: Project[] = [
   {
@@ -47,7 +48,7 @@ const sampleProjects: Project[] = [
 
 describe("AddTaskModal & KanbanBoard", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedProjectsApi.list.mockResolvedValue(sampleProjects);
   });
 
@@ -81,8 +82,8 @@ describe("AddTaskModal & KanbanBoard", () => {
       order: 0,
     });
 
-    const onTaskAdded = jest.fn();
-    const onClose = jest.fn();
+    const onTaskAdded = vi.fn();
+    const onClose = vi.fn();
 
     render(
       <ToastProvider>
@@ -144,9 +145,9 @@ describe("AddTaskModal & KanbanBoard", () => {
         <KanbanBoard
           tasks={sampleTasks}
           projects={sampleProjects}
-          setTasks={jest.fn()}
-          fetchTasks={jest.fn()}
-          onEditTask={jest.fn()}
+          setTasks={vi.fn()}
+          fetchTasks={vi.fn()}
+          onEditTask={vi.fn()}
         />
       </ToastProvider>
     );
