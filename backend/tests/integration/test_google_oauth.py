@@ -35,9 +35,11 @@ async def test_google_oauth_status_disabled_and_login_flow(
     assert st.status_code == 200
     assert st.json()["configured"] is True
 
-    # Start OAuth login -> redirects to Google with state, PKCE challenge, nonce
+    # Start OAuth login -> redirects to Google with state, PKCE challenge, nonce & oauth_tx cookie
     login_redirect = await client.get("/auth/google/login", follow_redirects=False)
     assert login_redirect.status_code == 302
+    assert "no-store" in login_redirect.headers.get("cache-control", "")
+    assert login_redirect.cookies.get("plannex_oauth_tx")
     loc = urlparse(login_redirect.headers["location"])
     assert loc.netloc == "accounts.google.com"
     q = parse_qs(loc.query)
@@ -268,3 +270,60 @@ async def test_google_mobile_auth_audience_validation_and_username_collision_rac
     assert await mongo_db_manager.users.count_documents({"google_id": "mobile-sub-alex"}) == 1
     created = await mongo_db_manager.users.find_one({"google_id": "mobile-sub-alex"})
     assert created is not None and created["username"].startswith("alex_")
+
+
+@pytest.mark.integration
+async def test_google_oauth_browser_tx_binding_prevents_cross_browser_csrf(
+    client: httpx.AsyncClient,
+    app_instance: FastAPI,
+) -> None:
+    async def ok_tok(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"access_token": "tok", "id_token": "id-tok"})
+
+    app_instance.state.google_http_client = httpx.AsyncClient(transport=MockGoogleTransport(ok_tok))
+    try:
+        # 1. Start login in victim browser; callback from attacker browser (no plannex_oauth_tx cookie) fails
+        r_start1 = await client.get("/auth/google/login", follow_redirects=False)
+        q1 = parse_qs(urlparse(r_start1.headers["location"]).query)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app_instance), base_url="http://testserver"
+        ) as attacker_client:
+            cb_csrf = await attacker_client.get(
+                f"/auth/google/callback?code=c1&state={q1['state'][0]}", follow_redirects=False
+            )
+            assert cb_csrf.status_code == 302
+            assert "/login?error=" in cb_csrf.headers["location"]
+
+            # 2. Callback in victim browser issues handoff code, but attacker cannot exchange it without cookie
+            r_start2 = await client.get("/auth/google/login", follow_redirects=False)
+            q2 = parse_qs(urlparse(r_start2.headers["location"]).query)
+            app_instance.state.google_id_token_verifier = lambda tok, aud: {
+                "iss": "https://accounts.google.com",
+                "aud": aud,
+                "sub": "sub-tx-bound",
+                "email": "txbound@example.com",
+                "email_verified": True,
+                "nonce": q2["nonce"][0],
+            }
+            cb_ok = await client.get(
+                f"/auth/google/callback?code=c2&state={q2['state'][0]}", follow_redirects=False
+            )
+            assert cb_ok.status_code == 302
+            handoff_code = parse_qs(urlparse(cb_ok.headers["location"]).query)["code"][0]
+
+            stolen_exchange = await attacker_client.post(
+                "/auth/google/exchange", json={"code": handoff_code}
+            )
+            assert stolen_exchange.status_code == 403
+
+            # Legitimate initiating browser succeeds in exchanging the intact handoff code
+            good_exchange = await client.post(
+                "/auth/google/exchange",
+                json={"code": handoff_code},
+                headers={"Origin": "http://localhost:3000", "X-Auth-Transport": "cookie"},
+            )
+            assert good_exchange.status_code == 200
+            assert "refresh_token" not in good_exchange.json()
+            assert "no-store" in good_exchange.headers.get("cache-control", "")
+    finally:
+        await app_instance.state.google_http_client.aclose()

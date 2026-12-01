@@ -125,8 +125,19 @@ async def test_resend_verification_and_expired_token(
     second_token = fake_email_service.sent[-1].extract_token()
     assert second_token and second_token != first_token
 
-    ver_res = await client.get(f"/auth/verify-email?token={second_token}")
+    # GET /auth/verify-email redirects to frontend confirmation page WITHOUT consuming token (scanner-safe)
+    prefetch_res = await client.get(f"/auth/verify-email?token={second_token}", follow_redirects=False)
+    assert prefetch_res.status_code == 302
+    assert "no-store" in prefetch_res.headers.get("cache-control", "")
+    assert "/verify-email?token=" in prefetch_res.headers["location"]
+    carol_before = await mongo_db_manager.users.find_one({"username": "carol"})
+    assert carol_before is not None and carol_before["email_verified"] is False
+
+    # Explicit POST confirms verification and consumes token once
+    ver_res = await client.post("/auth/verify-email", json={"token": second_token})
     assert ver_res.status_code == 200
+    assert ver_res.json()["email_verified"] is True
+    assert (await client.post("/auth/verify-email", json={"token": second_token})).status_code == 400
 
 
 @pytest.mark.integration
@@ -266,3 +277,73 @@ async def test_login_rate_limiting_enforced(
         blocked = await ac.post("/login", data={"username": "nobody", "password": "wrong"})
         assert blocked.status_code == 429
         assert "Retry-After" in blocked.headers
+
+
+@pytest.mark.integration
+async def test_cookie_transport_hides_json_refresh_and_bounds_history_and_races(
+    client: httpx.AsyncClient,
+    app_instance: FastAPI,
+    fake_email_service: FakeEmailService,
+    mongo_db_manager: DatabaseManager,
+    test_settings: Settings,
+) -> None:
+    await register_and_verify_user(
+        client, fake_email_service, username="cookieuser", email="cookie@example.com"
+    )
+
+    # Browser login with Origin omits refresh_token from JSON body, sets HttpOnly cookie & no-store
+    browser_login = await client.post(
+        "/login",
+        data={"username": "cookieuser", "password": "SecurePass123"},
+        headers={"Origin": "http://localhost:3000", "X-Auth-Transport": "cookie"},
+    )
+    assert browser_login.status_code == 200
+    assert "no-store" in browser_login.headers.get("cache-control", "")
+    assert "refresh_token" not in browser_login.json()
+    assert browser_login.cookies.get("plannex_refresh_token")
+
+    # Cookie-based refresh with disallowed Origin is rejected
+    bad_origin = await client.post("/auth/refresh", headers={"Origin": "https://evil.example"})
+    assert bad_origin.status_code == 403
+
+    # Rotate 5 times via cookie-only transport (within HTTP rate limit)
+    for _ in range(5):
+        ref = await client.post(
+            "/auth/refresh",
+            headers={"Origin": "http://localhost:3000", "X-Auth-Transport": "cookie"},
+        )
+        assert ref.status_code == 200
+        assert "no-store" in ref.headers.get("cache-control", "")
+        assert "refresh_token" not in ref.json()
+
+    # Rotate 55 more times at service layer and verify previous_refresh_hashes stays bounded to 50
+    from services import auth_service
+
+    ws_manager = app_instance.state.ws_manager
+    json_login = await client.post(
+        "/login",
+        data={"username": "cookieuser", "password": "SecurePass123"},
+        headers={"X-Auth-Transport": "json"},
+    )
+    assert json_login.status_code == 200
+    cur_refresh = json_login.json()["refresh_token"]
+    for _ in range(55):
+        rotated = await auth_service.refresh_session_tokens(
+            mongo_db_manager, test_settings, ws_manager, raw_refresh_token=cur_refresh
+        )
+        assert rotated.refresh_token
+        cur_refresh = rotated.refresh_token
+
+    sessions = await mongo_db_manager.sessions.find(
+        {"username": "cookieuser", "revoked_at": None}
+    ).to_list(length=10)
+    assert len(sessions) >= 1
+    latest_session = max(sessions, key=lambda s: len(s.get("previous_refresh_hashes", [])))
+    assert len(latest_session["previous_refresh_hashes"]) == 50
+
+    # Concurrent refresh race on same JSON refresh token cannot yield two active tokens
+    r_a, r_b = await asyncio.gather(
+        client.post("/auth/refresh", json={"refresh_token": cur_refresh}),
+        client.post("/auth/refresh", json={"refresh_token": cur_refresh}),
+    )
+    assert sorted([r_a.status_code, r_b.status_code]) == [200, 401]

@@ -222,3 +222,29 @@ def test_storage_path_traversal_and_managed_url_checks(tmp_path: Path) -> None:
         storage.extract_managed_filename("https://api.plannex.example/uploads/abc123456789.png")
         == "abc123456789.png"
     )
+
+
+@pytest.mark.unit
+def test_cookie_samesite_and_secure_policy_validation(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="COOKIE_SECURE=true"):
+        Settings(_env_file=None, cookie_samesite="none", cookie_secure=False, upload_dir=tmp_path)
+
+    with pytest.raises(ConfigurationError, match="HTTPS PUBLIC_BASE_URL"):
+        Settings(
+            _env_file=None,
+            app_env="production",
+            database_url="mongodb://127.0.0.1:27017",
+            jwt_secret_key="a" * 40,
+            public_base_url="http://api.example.com",
+            frontend_url="https://app.example.com",
+            cors_allowed_origins=["https://app.example.com"],
+            cookie_samesite="none",
+            cookie_secure=True,
+            upload_dir=tmp_path,
+        )
+
+    dev_none = Settings(_env_file=None, cookie_samesite="none", upload_dir=tmp_path)
+    assert dev_none.effective_cookie_secure is True
+
+    dev_lax = Settings(_env_file=None, cookie_samesite="lax", upload_dir=tmp_path)
+    assert dev_lax.effective_cookie_secure is False

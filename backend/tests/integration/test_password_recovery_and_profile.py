@@ -113,7 +113,9 @@ async def test_profile_updates_email_change_verification_and_password_change(
     alice = await register_and_verify_user(
         client, fake_email_service, username="alicep", email="alicep@example.com"
     )
-    await register_and_verify_user(client, fake_email_service, username="bobp", email="bobp@example.com")
+    bob = await register_and_verify_user(
+        client, fake_email_service, username="bobp", email="bobp@example.com"
+    )
 
     # Update profile fields while omitting others; sending unchanged email works (SettingsPage compatibility)
     up1 = await client.put(
@@ -211,6 +213,37 @@ async def test_profile_updates_email_change_verification_and_password_change(
         headers=new_headers,
     )
     assert bad_pic_url.status_code == 400
+
+    # Concurrent pending_email reservations: at most one succeeds (200 vs 409)
+    r_al, r_bo = await asyncio.gather(
+        client.put(
+            "/users/update",
+            json={"email": "contested_pending@example.com", "old_password": "BrandNewPass123"},
+            headers=new_headers,
+        ),
+        client.put(
+            "/users/update",
+            json={"email": "contested_pending@example.com", "old_password": "SecurePass123"},
+            headers=bob["headers"],
+        ),
+    )
+    assert sorted([r_al.status_code, r_bo.status_code]) == [200, 409]
+    assert (
+        await mongo_db_manager.users.count_documents({"pending_email": "contested_pending@example.com"})
+        == 1
+    )
+
+    # Failed email delivery during email change rolls back pending_email cleanly
+    fake_email_service.should_fail = True
+    fail_email_change = await client.put(
+        "/users/update",
+        json={"email": "never_sent@example.com", "old_password": "BrandNewPass123"},
+        headers=new_headers,
+    )
+    fake_email_service.should_fail = False
+    assert fail_email_change.status_code == 503
+    bob_or_alice = await mongo_db_manager.users.find_one({"username": "alicep"})
+    assert bob_or_alice is not None and bob_or_alice.get("pending_email") != "never_sent@example.com"
 
 
 @pytest.mark.integration

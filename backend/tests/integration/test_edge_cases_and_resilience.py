@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -306,3 +307,36 @@ def test_websocket_bearer_header_oversized_message_and_broken_socket_cleanup(
         assert sync_client.post("/auth/logout", json={}, headers=headers).status_code == 200
         with pytest.raises(WebSocketDisconnect):
             ws_live.receive_text()
+
+    # Active-traffic periodic revalidation detects DB session revocation even during continuous ping traffic
+    login2 = sync_client.post(
+        "/login", data={"username": "ws_native", "password": "Password123!"}
+    ).json()
+    headers2 = {"Authorization": f"Bearer {login2['access_token']}"}
+    t_active = sync_client.post("/api/v1/alerts/ws-ticket", headers=headers2).json()["ticket"]
+
+    orig_recheck = sync_client.app.state.settings.ws_session_recheck_seconds
+    sync_client.app.state.settings.ws_session_recheck_seconds = 0.05
+    try:
+        with sync_client.websocket_connect(f"/ws/notifications/ws_native?ticket={t_active}") as ws_act:
+            ws_act.send_text("ping")
+            assert ws_act.receive_text() == "pong"
+
+            sync_client.portal.call(
+                lambda: sync_client.app.state.db_manager.sessions.update_many(
+                    {"username": "ws_native", "revoked_at": None},
+                    {
+                        "$set": {
+                            "revoked_at": datetime.now(timezone.utc),
+                            "revoked_reason": "admin_revoke_test",
+                        }
+                    },
+                )
+            )
+            time.sleep(0.08)
+            ws_act.send_text("ping")
+            with pytest.raises(WebSocketDisconnect) as active_exc:
+                ws_act.receive_text()
+            assert active_exc.value.code == 4001
+    finally:
+        sync_client.app.state.settings.ws_session_recheck_seconds = orig_recheck
