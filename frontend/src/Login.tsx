@@ -1,216 +1,434 @@
-import React, { useState, useContext } from "react";
-import { AuthContext } from "./App";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { TextField, Button, Box, Typography, InputAdornment, IconButton } from "@mui/material";
+import React, { useEffect, useState } from "react";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Alert,
+  Box,
+  Button,
+  Collapse,
+  IconButton,
+  InputAdornment,
+  TextField,
+  Typography,
+} from "@mui/material";
 import { TaskAlt, Visibility, VisibilityOff } from "@mui/icons-material";
+import { useAuth } from "./AuthContext";
+import { authApi } from "./api/services";
+import { useToast } from "./context/ToastContext";
+import { GoogleAuthStatus } from "./types";
+import { extractErrorMessage, extractErrorStatus } from "./utils/errors";
 
-function Login() {
+export default function Login() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { loginWithToken, sessionMessage, clearSessionMessage } = useAuth();
+  const { showSuccess, showError } = useToast();
+
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const { login } = useContext(AuthContext);
+  const [submitting, setSubmitting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
+  const [googleStatus, setGoogleStatus] = useState<GoogleAuthStatus>({ configured: false });
 
-  const handleLogin = async (e) => {
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendEmail, setResendEmail] = useState("");
+  const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    const errorParam = searchParams.get("error");
+    const verifiedParam = searchParams.get("verified");
+    if (errorParam || verifiedParam) {
+      if (errorParam) {
+        setAuthError(errorParam);
+      }
+      if (verifiedParam === "1") {
+        setInfoBanner("Your email is verified. You can sign in now.");
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete("error");
+      next.delete("verified");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (sessionMessage) {
+      setAuthError(sessionMessage);
+      clearSessionMessage();
+    }
+  }, [sessionMessage, clearSessionMessage]);
+
+  useEffect(() => {
+    let active = true;
+    authApi
+      .getGoogleStatus()
+      .then((status) => {
+        if (active) setGoogleStatus(status);
+      })
+      .catch(() => {
+        if (active) setGoogleStatus({ configured: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleGoogleClick = () => {
+    if (!googleStatus.configured) {
+      setAuthError("Google Sign-In is not configured on this server.");
+      return;
+    }
+    window.location.assign(authApi.getGoogleLoginUrl());
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const formData = new URLSearchParams();
-    formData.append("username", username);
-    formData.append("password", password);
+    setAuthError(null);
+    setInfoBanner(null);
+    setNeedsVerification(false);
+    setSubmitting(true);
+
     try {
-      const response = await axios.post("http://127.0.0.1:8000/login", formData);
-      login(response.data.access_token);
+      const tokenResp = await authApi.login(username.trim(), password);
+      await loginWithToken(tokenResp.access_token);
+      navigate("/dashboard", { replace: true });
     } catch (err) {
-      alert("Login failed!");
+      const status = extractErrorStatus(err);
+      const msg = extractErrorMessage(err, "Login failed. Please check your credentials.");
+      setAuthError(msg);
+      if (status === 403 && msg.toLowerCase().includes("verif")) {
+        setNeedsVerification(true);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleClickShowPassword = () => setShowPassword(!showPassword);
+  const handleResendVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resendEmail.trim()) return;
+    setResending(true);
+    try {
+      const res = await authApi.resendVerification(resendEmail.trim());
+      showSuccess(res.message);
+      setInfoBanner(res.message);
+      setNeedsVerification(false);
+    } catch (err) {
+      showError(extractErrorMessage(err, "Could not resend verification email."));
+    } finally {
+      setResending(false);
+    }
+  };
 
   return (
-    <Box sx={{
-      display: 'flex',
-      flexDirection: { xs: 'column', md: 'row' },
-      width: '100vw',
-      minHeight: '100vh',
-      backgroundColor: '#ffffff',
-    }}>
-      {/* Left Side: Form */}
-      <Box sx={{
-        width: { xs: '100%', md: '45%' },
-        padding: { xs: '40px 30px', md: '0 100px' },
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        alignItems: 'flex-start'
-      }}>
-        <Box sx={{ width: '100%', maxWidth: '440px', margin: '0 auto' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 8, color: '#3f2b96' }}>
-            <TaskAlt sx={{ fontSize: 36 }} />
-            <Typography variant="h5" sx={{ fontWeight: 800, letterSpacing: '-0.5px', fontSize: '28px' }}>PlanNex.</Typography>
+    <Box sx={{ display: "flex", minHeight: "100vh", width: "100%", bgcolor: "#fff" }}>
+      <Box
+        component="main"
+        sx={{
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          px: { xs: 3, sm: 8, md: 12, lg: 16 },
+          py: 4,
+          backgroundColor: "#ffffff",
+        }}
+      >
+        <Box sx={{ width: "100%", maxWidth: "440px", margin: "0 auto" }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: 6, color: "#3f2b96" }}>
+            <TaskAlt sx={{ fontSize: 36 }} aria-hidden="true" />
+            <Typography
+              variant="h5"
+              sx={{ fontWeight: 800, letterSpacing: "-0.5px", fontSize: "28px" }}
+            >
+              PlanNex.
+            </Typography>
           </Box>
-          
-          <Typography variant="h3" sx={{ fontWeight: 800, mb: 1, letterSpacing: '-1.5px', color: '#111827', fontSize: '2.8rem' }}>Welcome Back!</Typography>
-          <Typography variant="body1" sx={{ color: '#6B7280', mb: 6, fontSize: '1.2rem' }}>
+
+          <Typography
+            component="h1"
+            variant="h3"
+            sx={{
+              fontWeight: 800,
+              mb: 1,
+              letterSpacing: "-1.5px",
+              color: "#111827",
+              fontSize: { xs: "2.1rem", sm: "2.8rem" },
+            }}
+          >
+            Welcome Back!
+          </Typography>
+          <Typography variant="body1" sx={{ color: "#6B7280", mb: 4, fontSize: "1.1rem" }}>
             Please enter your login details below
           </Typography>
 
-          <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-            <TextField 
-              label="Username" 
-              variant="outlined"
-              value={username} 
-              onChange={(e) => setUsername(e.target.value)} 
-              required 
-              fullWidth
-              InputProps={{
-                sx: { borderRadius: '12px', backgroundColor: '#F9FAFB', '& fieldset': { borderColor: '#E5E7EB' } }
+          <Collapse in={Boolean(infoBanner)} sx={{ width: "100%", mb: 2 }}>
+            <Alert
+              severity="success"
+              onClose={() => setInfoBanner(null)}
+              sx={{ borderRadius: "12px" }}
+            >
+              {infoBanner}
+            </Alert>
+          </Collapse>
+
+          <Collapse in={Boolean(authError)} sx={{ width: "100%", mb: 3 }}>
+            <Alert
+              severity="error"
+              onClose={() => setAuthError(null)}
+              sx={{ borderRadius: "12px", border: "1px solid #FECACA" }}
+            >
+              {authError}
+            </Alert>
+          </Collapse>
+
+          {needsVerification && (
+            <Box
+              component="form"
+              onSubmit={handleResendVerification}
+              sx={{
+                mb: 3,
+                p: 2,
+                borderRadius: "12px",
+                bgcolor: "#F9FAFB",
+                border: "1px solid #E5E7EB",
+                display: "flex",
+                flexDirection: "column",
+                gap: 1.5,
               }}
-            />
-            <TextField 
-              label="Password" 
-              type={showPassword ? "text" : "password"}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 700, color: "#374151" }}>
+                Need a new verification link?
+              </Typography>
+              <Box sx={{ display: "flex", gap: 1 }}>
+                <TextField
+                  size="small"
+                  type="email"
+                  label="Registered email"
+                  value={resendEmail}
+                  onChange={(e) => setResendEmail(e.target.value)}
+                  required
+                  fullWidth
+                />
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={resending}
+                  sx={{
+                    bgcolor: "#3f2b96",
+                    textTransform: "none",
+                    fontWeight: 700,
+                    whiteSpace: "nowrap",
+                    borderRadius: "8px",
+                  }}
+                >
+                  {resending ? "Sending..." : "Resend"}
+                </Button>
+              </Box>
+            </Box>
+          )}
+
+          <form
+            onSubmit={handleLogin}
+            style={{ display: "flex", flexDirection: "column", gap: "20px" }}
+            noValidate
+          >
+            <TextField
+              label="Username"
+              name="username"
+              autoComplete="username"
               variant="outlined"
-              value={password} 
-              onChange={(e) => setPassword(e.target.value)} 
-              required 
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               fullWidth
+              required
+              InputProps={{ sx: { borderRadius: "12px" } }}
+            />
+            <TextField
+              label="Password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              variant="outlined"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              fullWidth
+              required
               InputProps={{
-                sx: { borderRadius: '12px', backgroundColor: '#F9FAFB', '& fieldset': { borderColor: '#E5E7EB' } },
+                sx: { borderRadius: "12px" },
                 endAdornment: (
                   <InputAdornment position="end">
                     <IconButton
-                      aria-label="toggle password visibility"
-                      onClick={handleClickShowPassword}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowPassword((prev) => !prev)}
                       edge="end"
                     >
                       {showPassword ? <VisibilityOff /> : <Visibility />}
                     </IconButton>
                   </InputAdornment>
-                )
+                ),
               }}
             />
-            <Typography 
-              variant="body2" 
-              onClick={() => navigate("/forgot-password")}
-              sx={{ textAlign: 'right', color: '#3f2b96', cursor: 'pointer', fontWeight: 600, mt: -1, fontSize: '1rem' }}
-            >
-              Forgot password?
-            </Typography>
 
-            <Button 
-              variant="contained" 
+            <Box sx={{ display: "flex", justifyContent: "flex-end", mt: -1 }}>
+              <RouterLink
+                to="/forgot-password"
+                style={{
+                  color: "#43359E",
+                  fontSize: "0.875rem",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                }}
+              >
+                Forgot password?
+              </RouterLink>
+            </Box>
+
+            <Button
               type="submit"
+              variant="contained"
+              fullWidth
               size="large"
-              disableElevation
-              sx={{ 
-                mt: 1, 
-                backgroundColor: '#3f2b96', 
-                color: 'white',
-                padding: '16px',
-                borderRadius: '12px',
-                fontSize: '17px',
-                fontWeight: 600,
-                textTransform: 'none',
-                boxShadow: '0 4px 14px 0 rgba(63, 43, 150, 0.39)',
-                '&:hover': { backgroundColor: '#2e1e75', boxShadow: '0 6px 20px rgba(63, 43, 150, 0.23)' }
+              disabled={submitting || !username.trim() || !password}
+              sx={{
+                bgcolor: "#3f2b96",
+                "&:hover": { bgcolor: "#2d1e6f" },
+                borderRadius: "12px",
+                py: 1.8,
+                textTransform: "none",
+                fontWeight: 700,
+                fontSize: "1rem",
+                boxShadow: "0 10px 15px -3px rgba(63, 43, 150, 0.2)",
               }}
             >
-              Sign in
+              {submitting ? "Signing in..." : "Sign In"}
             </Button>
           </form>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', my: 4 }}>
-            <Box sx={{ flex: 1, height: '1px', backgroundColor: '#E5E7EB' }} />
-            <Typography variant="body2" sx={{ px: 2, color: '#6B7280', fontWeight: 500 }}>
-              Or continue with
+          <Box sx={{ display: "flex", alignItems: "center", my: 4 }}>
+            <Box sx={{ flex: 1, height: "1px", bgcolor: "#E5E7EB" }} />
+            <Typography sx={{ px: 2, color: "#6B7280", fontSize: "0.875rem", fontWeight: 500 }}>
+              Or
             </Typography>
-            <Box sx={{ flex: 1, height: '1px', backgroundColor: '#E5E7EB' }} />
+            <Box sx={{ flex: 1, height: "1px", bgcolor: "#E5E7EB" }} />
           </Box>
 
-          <Button 
-            variant="outlined" 
+          <Button
+            variant="outlined"
             fullWidth
             size="large"
-            onClick={() => window.location.href = "http://127.0.0.1:8000/auth/google/login"}
-            sx={{ 
-              color: '#374151', 
-              borderColor: '#E5E7EB',
-              padding: '14px',
-              borderRadius: '12px',
-              fontSize: '16px',
+            onClick={handleGoogleClick}
+            disabled={!googleStatus.configured}
+            sx={{
+              color: "#374151",
+              borderColor: "#E5E7EB",
+              borderRadius: "12px",
+              py: 1.5,
+              textTransform: "none",
               fontWeight: 600,
-              textTransform: 'none',
-              backgroundColor: 'white',
-              '&:hover': { backgroundColor: '#F9FAFB', borderColor: '#D1D5DB' },
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1.5
+              fontSize: "1rem",
+              "&:hover": { borderColor: "#D1D5DB", bgcolor: "#F9FAFB" },
             }}
+            startIcon={
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.37 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                />
+              </svg>
+            }
           >
-            <svg width="24" height="24" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.14 7.09-10.36 7.09-17.65z"/>
-              <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-              <path fill="none" d="M0 0h48v48H0z"/>
-            </svg>
-            Log in with Google
+            {googleStatus.configured ? "Sign in with Google" : "Google Sign-In Unavailable"}
           </Button>
 
-          <Box sx={{ display: 'flex', justifyContent: 'center', mt: 5 }}>
-            <Typography variant="body1" sx={{ color: '#6B7280', fontSize: '1.1rem' }}>
-              Don't have an account?{' '}
-              <span 
-                style={{ color: '#3f2b96', cursor: 'pointer', fontWeight: 700 }}
-                onClick={() => navigate("/register")}
-              >
-                Sign Up
-              </span>
-            </Typography>
-          </Box>
+          <Typography variant="body2" sx={{ textAlign: "center", mt: 4, color: "#6B7280" }}>
+            Don&apos;t have an account?{" "}
+            <RouterLink
+              to="/register"
+              style={{ color: "#3f2b96", fontWeight: 700, textDecoration: "none" }}
+            >
+              Sign up
+            </RouterLink>
+          </Typography>
         </Box>
       </Box>
 
-      {/* Right Side: Image */}
-      <Box sx={{
-        flex: 1,
-        backgroundImage: 'url(https://images.unsplash.com/photo-1522071820081-009f0129c71c?ixlib=rb-4.0.3&auto=format&fit=crop&w=1200&q=80)',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        display: { xs: 'none', md: 'flex' },
-        flexDirection: 'column',
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        padding: '60px',
-        color: 'white',
-        textAlign: 'center',
-        position: 'relative',
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(32, 20, 80, 0.7)',
-        }
-      }}>
-        <Box sx={{ position: 'relative', zIndex: 1, maxWidth: '600px' }}>
-          <Typography variant="h4" sx={{ 
-            fontWeight: 700, 
-            mb: 2, 
-            lineHeight: 1.4,
-            textShadow: '0 4px 12px rgba(0,0,0,0.3)',
-            letterSpacing: '-0.5px'
-          }}>
-            Manage your tasks in an easy and more efficient way with PlanNex.
+      <Box
+        sx={{
+          flex: 1,
+          display: { xs: "none", lg: "flex" },
+          p: 3,
+          bgcolor: "#ffffff",
+        }}
+      >
+        <Box
+          sx={{
+            flex: 1,
+            borderRadius: "24px",
+            background: "linear-gradient(135deg, #000000 0%, #3f2b96 55%, #a8c0ff 100%)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            p: 8,
+            color: "#fff",
+            position: "relative",
+            overflow: "hidden",
+            boxShadow: "inset 0 0 100px rgba(0,0,0,0.4)",
+          }}
+        >
+          <Box
+            sx={{
+              position: "absolute",
+              top: "-10%",
+              right: "-10%",
+              width: "400px",
+              height: "400px",
+              borderRadius: "50%",
+              background: "rgba(255,255,255,0.06)",
+              filter: "blur(60px)",
+            }}
+          />
+          <Box
+            sx={{
+              position: "absolute",
+              bottom: "20%",
+              left: "-5%",
+              width: "300px",
+              height: "300px",
+              borderRadius: "50%",
+              background: "rgba(63,43,150,0.35)",
+              filter: "blur(80px)",
+            }}
+          />
+          <Typography
+            variant="h3"
+            sx={{
+              fontWeight: 800,
+              lineHeight: 1.25,
+              maxWidth: "85%",
+              position: "relative",
+              zIndex: 1,
+              textShadow: "0 4px 12px rgba(0,0,0,0.3)",
+              letterSpacing: "-0.5px",
+            }}
+          >
+            Manage your tasks &amp; projects smoothly with PlanNex.
           </Typography>
         </Box>
       </Box>
     </Box>
   );
 }
-
-export default Login;

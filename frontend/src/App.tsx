@@ -1,102 +1,165 @@
-import React, { useState, createContext, useEffect, ReactNode } from "react";
-import axios from "axios";
-import "./index.css"; // Ensure tailwind is imported
-import Login from "./Login";
-import Register from "./Register";
-import ForgotPassword from "./ForgotPassword";
-import Dashboard from "./Dashboard";
+import React from "react";
+import { BrowserRouter as Router, Navigate, Route, Routes } from "react-router-dom";
+import "./index.css";
+import { AuthProvider, useAuth } from "./AuthContext";
+import AuthCallback from "./AuthCallback";
 import CalendarPage from "./CalendarPage";
-import SettingsPage from "./SettingsPage";
-import TrackingPage from "./TrackingPage";
-import ProjectsPage from "./ProjectsPage";
+import Dashboard from "./Dashboard";
+import ForgotPassword from "./ForgotPassword";
 import InboxPage from "./InboxPage";
+import Login from "./Login";
 import MyTasksPage from "./MyTasksPage";
+import NotFoundPage from "./NotFoundPage";
+import { NotificationProvider } from "./NotificationContext";
 import ProjectDetailsPage from "./ProjectDetailsPage";
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { User } from "./types";
-import { NotificationProvider } from './NotificationContext';
+import ProjectsPage from "./ProjectsPage";
+import Register from "./Register";
+import ResetPasswordPage from "./ResetPasswordPage";
+import SettingsPage from "./SettingsPage";
+import { MobileNavProvider } from "./Sidebar";
+import TrackingPage from "./TrackingPage";
+import VerifyEmailPage from "./VerifyEmailPage";
+import { ToastProvider } from "./context/ToastContext";
 
-interface AuthContextType {
-  user: User | null;
-  login: (token: string, provider?: string) => void;
-  logout: () => void;
+function ProtectedRoute({ children }: { children: React.ReactElement }) {
+  const { user } = useAuth();
+  return user ? children : <Navigate to="/login" replace />;
 }
 
-export const AuthContext = createContext<AuthContextType>({
-  user: null,
-  login: () => {},
-  logout: () => {}
-});
+function PublicAuthRoute({ children }: { children: React.ReactElement }) {
+  const { user } = useAuth();
+  return !user ? children : <Navigate to="/dashboard" replace />;
+}
 
-export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      fetchUser(token);
-    } else {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchUser = async (token: string) => {
-    try {
-      const res = await axios.get("http://127.0.0.1:8000/users/me", {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setUser(res.data);
-    } catch (err) {
-      console.error("Token invalid", err);
-      localStorage.removeItem('token');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const login = async (token: string, provider?: string) => {
-    localStorage.setItem('token', token);
-    await fetchUser(token);
-  };
-
-  const logout = () => {
-    localStorage.removeItem('token');
-    setUser(null);
-  };
+export function AppRoutes() {
+  const { user, loading } = useAuth();
 
   if (loading) {
-    return <div className="flex items-center justify-center h-screen w-screen text-indigo-500 font-semibold">Loading...</div>;
-  }
-
-  const searchParams = new URLSearchParams(window.location.search);
-  const urlToken = searchParams.get("token");
-  if (urlToken && !user) {
-    login(urlToken, "Google User");
-    window.history.replaceState({}, document.title, "/");
+    return (
+      <div
+        className="flex items-center justify-center h-screen w-screen text-indigo-600 font-semibold"
+        role="status"
+        aria-live="polite"
+      >
+        Loading PlanNex...
+      </div>
+    );
   }
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
-      <NotificationProvider>
-        <Router>
-          <Routes>
-            <Route path="/" element={user ? <Navigate to="/dashboard" /> : <Navigate to="/login" />} />
-            <Route path="/login" element={!user ? <Login /> : <Navigate to="/dashboard" />} />
-            <Route path="/register" element={!user ? <Register /> : <Navigate to="/dashboard" />} />
-            <Route path="/forgot-password" element={!user ? <ForgotPassword /> : <Navigate to="/dashboard" />} />
-            
-            <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
-            <Route path="/my-tasks" element={user ? <MyTasksPage /> : <Navigate to="/login" />} />
-            <Route path="/calendar" element={user ? <CalendarPage /> : <Navigate to="/login" />} />
-            <Route path="/settings" element={user ? <SettingsPage /> : <Navigate to="/login" />} />
-            <Route path="/tracking" element={user ? <TrackingPage /> : <Navigate to="/login" />} />
-            <Route path="/projects" element={user ? <ProjectsPage /> : <Navigate to="/login" />} />
-            <Route path="/projects/:id" element={user ? <ProjectDetailsPage /> : <Navigate to="/login" />} />
-            <Route path="/inbox" element={user ? <InboxPage /> : <Navigate to="/login" />} />
-          </Routes>
-        </Router>
-      </NotificationProvider>
-    </AuthContext.Provider>
+    <MobileNavProvider>
+      <Routes>
+        <Route
+          path="/"
+          element={<Navigate to={user ? "/dashboard" : "/login"} replace />}
+        />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/login"
+          element={
+            <PublicAuthRoute>
+              <Login />
+            </PublicAuthRoute>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <PublicAuthRoute>
+              <Register />
+            </PublicAuthRoute>
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <PublicAuthRoute>
+              <ForgotPassword />
+            </PublicAuthRoute>
+          }
+        />
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/my-tasks"
+          element={
+            <ProtectedRoute>
+              <MyTasksPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/calendar"
+          element={
+            <ProtectedRoute>
+              <CalendarPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <ProtectedRoute>
+              <SettingsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/tracking"
+          element={
+            <ProtectedRoute>
+              <TrackingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/projects"
+          element={
+            <ProtectedRoute>
+              <ProjectsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/projects/:id"
+          element={
+            <ProtectedRoute>
+              <ProjectDetailsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/inbox"
+          element={
+            <ProtectedRoute>
+              <InboxPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </MobileNavProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <AuthProvider>
+        <NotificationProvider>
+          <Router>
+            <AppRoutes />
+          </Router>
+        </NotificationProvider>
+      </AuthProvider>
+    </ToastProvider>
   );
 }
