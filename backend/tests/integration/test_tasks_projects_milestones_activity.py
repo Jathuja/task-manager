@@ -105,6 +105,7 @@ async def test_tasks_projects_milestones_crud_validation_and_isolation(
         json={
             "id": 1733000000001,
             "title": "Build API",
+            "description": "Original mobile description",
             "status": "inprogress",
             "priority": "high",
             "due_date": "2026-12-20",
@@ -165,6 +166,7 @@ async def test_tasks_projects_milestones_crud_validation_and_isolation(
             "category": "Backend",
             "order": 5,
             "assignee_id": None,
+            "description": "Updated mobile description",
         },
         headers=alice["headers"],
     )
@@ -172,6 +174,7 @@ async def test_tasks_projects_milestones_crud_validation_and_isolation(
     assert flutter_put.json()["milestone_id"] == ms1_id
     assert flutter_put.json()["created_at"] == original_created_at
     assert flutter_put.json()["order"] == 5
+    assert flutter_put.json()["description"] == "Updated mobile description"
 
     # String-ID task update and reorder endpoint
     reorder_res = await client.put(

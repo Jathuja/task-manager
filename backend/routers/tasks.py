@@ -288,7 +288,7 @@ async def update_task(
                 )
             update_fields[required_field] = val
 
-    for optional_field in ("due_date", "category", "assignee_id"):
+    for optional_field in ("description", "due_date", "category", "assignee_id"):
         if optional_field in fields_set:
             update_fields[optional_field] = getattr(task_update, optional_field)
 

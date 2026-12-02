@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -24,6 +24,13 @@ async def test_deadline_alerts_lifecycle_dedup_dismissal_and_isolation(
     mongo_db_manager: DatabaseManager,
     test_settings: Settings,
 ) -> None:
+    clock = datetime.now(timezone.utc).replace(hour=12, minute=0, second=0, microsecond=0)
+    today = clock.date()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    future = (today + timedelta(days=24)).isoformat()
+    last_month = (today - timedelta(days=30)).isoformat()
+
     alice = await register_and_verify_user(
         client, fake_email_service, username="alert_alice", email="aa@example.com"
     )
@@ -31,30 +38,29 @@ async def test_deadline_alerts_lifecycle_dedup_dismissal_and_isolation(
         client, fake_email_service, username="alert_bob", email="ab@example.com"
     )
 
-    # Create overdue, due-today, due-tomorrow, future, and done tasks directly or via API
+    # Create overdue, due-today, future, and completed tasks relative to the test clock.
     await client.post(
         "/api/v1/tasks",
-        json={"id": 1001, "title": "Overdue Task", "status": "todo", "due_date": "2026-11-30"},
+        json={"id": 1001, "title": "Overdue Task", "status": "todo", "due_date": yesterday},
         headers=alice["headers"],
     )
     await client.post(
         "/api/v1/tasks",
-        json={"id": 1002, "title": "Due Tomorrow", "status": "todo", "due_date": "2026-12-02"},
+        json={"id": 1002, "title": "Due Today", "status": "todo", "due_date": today.isoformat()},
         headers=alice["headers"],
     )
     await client.post(
         "/api/v1/tasks",
-        json={"id": 1003, "title": "Future Task", "status": "todo", "due_date": "2026-12-25"},
+        json={"id": 1003, "title": "Future Task", "status": "todo", "due_date": future},
         headers=alice["headers"],
     )
     await client.post(
         "/api/v1/tasks",
-        json={"id": 1004, "title": "Done Old Task", "status": "done", "due_date": "2026-11-01"},
+        json={"id": 1004, "title": "Done Old Task", "status": "done", "due_date": last_month},
         headers=alice["headers"],
     )
 
-    # Evaluate with deterministic clock (2026-12-01T12:00:00Z) concurrently
-    clock = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    # Evaluate with a deterministic midday clock concurrently.
     await asyncio.gather(
         evaluate_deadline_alerts(mongo_db_manager, test_settings, user_id="alert_alice", now=clock),
         evaluate_deadline_alerts(mongo_db_manager, test_settings, user_id="alert_alice", now=clock),
@@ -94,10 +100,10 @@ async def test_deadline_alerts_lifecycle_dedup_dismissal_and_isolation(
     assert (await client.delete("/api/v1/alerts/clear", headers=alice["headers"])).status_code == 200
     assert (await client.get("/api/v1/alerts", headers=alice["headers"])).json() == []
 
-    # Changing due date to another approaching date creates a new alert; completing cleans up; reopening re-evaluates
+    # Changing due date to tomorrow creates a new alert; completing cleans up; reopening re-evaluates.
     await client.put(
         "/api/v1/tasks/1002",
-        json={"due_date": "2026-12-01"},
+        json={"due_date": tomorrow},
         headers=alice["headers"],
     )
     await evaluate_deadline_alerts(mongo_db_manager, test_settings, user_id="alert_alice", now=clock)
