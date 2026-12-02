@@ -26,22 +26,22 @@ class ProjectModel {
   });
 
   factory ProjectModel.fromJson(Map<String, dynamic> json) => ProjectModel(
-        id:          json['id'] as String,
-        name:        json['name'] as String,
-        category:    json['category'] as String? ?? 'General',
+        id: json['id'] as String,
+        name: json['name'] as String,
+        category: json['category'] as String? ?? 'General',
         description: json['description'] as String?,
-        priority:    json['priority'] as String? ?? 'Medium',
-        status:      json['status'] as String? ?? 'Planning',
-        ownerId:     json['owner_id'] as String,
-        createdAt:   json['created_at'] as String?,
+        priority: json['priority'] as String? ?? 'Medium',
+        status: json['status'] as String? ?? 'Planning',
+        ownerId: json['owner_id'] as String,
+        createdAt: json['created_at'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
-        'name':        name,
-        'category':    category,
+        'name': name,
+        'category': category,
         'description': description,
-        'priority':    priority,
-        'status':      status,
+        'priority': priority,
+        'status': status,
       };
 
   ProjectModel copyWith({
@@ -57,15 +57,15 @@ class ProjectModel {
     int? completedTasks,
   }) =>
       ProjectModel(
-        id:             id             ?? this.id,
-        name:           name           ?? this.name,
-        category:       category       ?? this.category,
-        description:    description    ?? this.description,
-        priority:       priority       ?? this.priority,
-        status:         status         ?? this.status,
-        ownerId:        ownerId        ?? this.ownerId,
-        createdAt:      createdAt      ?? this.createdAt,
-        totalTasks:     totalTasks     ?? this.totalTasks,
+        id: id ?? this.id,
+        name: name ?? this.name,
+        category: category ?? this.category,
+        description: description ?? this.description,
+        priority: priority ?? this.priority,
+        status: status ?? this.status,
+        ownerId: ownerId ?? this.ownerId,
+        createdAt: createdAt ?? this.createdAt,
+        totalTasks: totalTasks ?? this.totalTasks,
         completedTasks: completedTasks ?? this.completedTasks,
       );
 

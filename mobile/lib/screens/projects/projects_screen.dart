@@ -37,11 +37,12 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pp    = context.watch<ProjectProvider>();
+    final pp = context.watch<ProjectProvider>();
     final theme = Theme.of(context);
 
-    final displayed = pp.projects.where((p) =>
-        p.name.toLowerCase().contains(_query.toLowerCase())).toList();
+    final displayed = pp.projects
+        .where((p) => p.name.toLowerCase().contains(_query.toLowerCase()))
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -50,12 +51,15 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           IconButton(
             icon: const Icon(Icons.add_rounded),
             tooltip: 'New Project',
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.createProject)
-                .then((_) async {
+            onPressed: () async {
+              await Navigator.pushNamed(context, AppRoutes.createProject);
+              if (!context.mounted) return;
               final tp = context.read<TaskProvider>();
-              await context.read<ProjectProvider>().fetchProjects();
-              context.read<ProjectProvider>().enrichWithTasks(tp.tasks);
-            }),
+              final projectProvider = context.read<ProjectProvider>();
+              await projectProvider.fetchProjects();
+              if (!context.mounted) return;
+              projectProvider.enrichWithTasks(tp.tasks);
+            },
           ),
           const SizedBox(width: 4),
         ],
@@ -73,10 +77,14 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear_rounded, size: 18),
-                        onPressed: () { _searchCtrl.clear(); setState(() => _query = ''); },
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
                       )
                     : null,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               ),
               onChanged: (v) => setState(() => _query = v),
             ),
@@ -89,7 +97,8 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Row(
                 children: [
-                  Text('${displayed.length} project${displayed.length == 1 ? '' : 's'}',
+                  Text(
+                      '${displayed.length} project${displayed.length == 1 ? '' : 's'}',
                       style: theme.textTheme.bodySmall),
                 ],
               ),
@@ -102,19 +111,23 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 : displayed.isEmpty
                     ? EmptyState(
                         icon: Icons.folder_outlined,
-                        title: _query.isNotEmpty ? 'No projects found' : 'No projects yet',
+                        title: _query.isNotEmpty
+                            ? 'No projects found'
+                            : 'No projects yet',
                         subtitle: _query.isNotEmpty
                             ? 'Try a different search term'
                             : 'Create your first project to organise tasks',
                         actionLabel: _query.isEmpty ? 'New Project' : null,
                         onAction: _query.isEmpty
-                            ? () => Navigator.pushNamed(context, AppRoutes.createProject)
+                            ? () => Navigator.pushNamed(
+                                context, AppRoutes.createProject)
                             : null,
                       )
                     : RefreshIndicator(
                         onRefresh: () async {
                           final tp = context.read<TaskProvider>();
-                          await Future.wait([tp.fetchTasks(), pp.fetchProjects()]);
+                          await Future.wait(
+                              [tp.fetchTasks(), pp.fetchProjects()]);
                           pp.enrichWithTasks(tp.tasks);
                         },
                         child: ListView.builder(
@@ -126,31 +139,50 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                               padding: const EdgeInsets.only(bottom: 12),
                               child: ProjectCard(
                                 project: project,
-                                onTap: () => Navigator.pushNamed(ctx, AppRoutes.projectDetail, arguments: project),
-                                onEdit: () => Navigator.pushNamed(ctx, AppRoutes.createProject, arguments: project)
-                                    .then((_) async {
+                                onTap: () => Navigator.pushNamed(
+                                    ctx, AppRoutes.projectDetail,
+                                    arguments: project),
+                                onEdit: () async {
+                                  await Navigator.pushNamed(
+                                    ctx,
+                                    AppRoutes.createProject,
+                                    arguments: project,
+                                  );
+                                  if (!ctx.mounted) return;
                                   final tp = ctx.read<TaskProvider>();
-                                  await ctx.read<ProjectProvider>().fetchProjects();
-                                  ctx.read<ProjectProvider>().enrichWithTasks(tp.tasks);
-                                }),
+                                  final projectProvider =
+                                      ctx.read<ProjectProvider>();
+                                  await projectProvider.fetchProjects();
+                                  if (!ctx.mounted) return;
+                                  projectProvider.enrichWithTasks(tp.tasks);
+                                },
                                 onDelete: () async {
                                   final confirm = await showDialog<bool>(
                                     context: ctx,
                                     builder: (_) => AlertDialog(
                                       title: const Text('Delete Project'),
-                                      content: Text('Delete "${project.name}" and all its tasks?'),
+                                      content: Text(
+                                          'Delete "${project.name}" and all its tasks?'),
                                       actions: [
-                                        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
                                         TextButton(
-                                          onPressed: () => Navigator.pop(context, true),
-                                          style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
+                                            onPressed: () =>
+                                                Navigator.pop(context, false),
+                                            child: const Text('Cancel')),
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, true),
+                                          style: TextButton.styleFrom(
+                                              foregroundColor:
+                                                  AppTheme.errorColor),
                                           child: const Text('Delete'),
                                         ),
                                       ],
                                     ),
                                   );
                                   if (confirm == true && ctx.mounted) {
-                                    await ctx.read<ProjectProvider>().deleteProject(project.id);
+                                    await ctx
+                                        .read<ProjectProvider>()
+                                        .deleteProject(project.id);
                                   }
                                 },
                               ),

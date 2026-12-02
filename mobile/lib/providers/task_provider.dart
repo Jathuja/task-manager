@@ -6,24 +6,26 @@ class TaskProvider extends ChangeNotifier {
   final _service = TaskService();
 
   List<TaskModel> _tasks = [];
-  bool   _loading = false;
+  bool _loading = false;
   String? _error;
 
-  List<TaskModel> get tasks    => _tasks;
-  bool            get loading  => _loading;
-  String?         get error    => _error;
+  List<TaskModel> get tasks => _tasks;
+  bool get loading => _loading;
+  String? get error => _error;
 
   // ── Derived lists ──────────────────────────────────────────────────────────
   List<TaskModel> get todayTasks => _tasks.where((t) {
-    if (t.dueDate == null) return false;
-    final due   = DateTime.parse(t.dueDate!);
-    final now   = DateTime.now();
-    return due.year == now.year && due.month == now.month && due.day == now.day;
-  }).toList();
+        if (t.dueDate == null) return false;
+        final due = DateTime.parse(t.dueDate!);
+        final now = DateTime.now();
+        return due.year == now.year &&
+            due.month == now.month &&
+            due.day == now.day;
+      }).toList();
 
-  List<TaskModel> get overdueTasks  => _tasks.where((t) => t.isOverdue).toList();
+  List<TaskModel> get overdueTasks => _tasks.where((t) => t.isOverdue).toList();
   List<TaskModel> get completedTasks => _tasks.where((t) => t.isDone).toList();
-  List<TaskModel> get pendingTasks   => _tasks.where((t) => !t.isDone).toList();
+  List<TaskModel> get pendingTasks => _tasks.where((t) => !t.isDone).toList();
 
   List<TaskModel> upcomingTasks({int limit = 5}) {
     final future = _tasks
@@ -34,10 +36,12 @@ class TaskProvider extends ChangeNotifier {
   }
 
   List<TaskModel> tasksForDate(DateTime date) => _tasks.where((t) {
-    if (t.dueDate == null) return false;
-    final due = DateTime.parse(t.dueDate!);
-    return due.year == date.year && due.month == date.month && due.day == date.day;
-  }).toList();
+        if (t.dueDate == null) return false;
+        final due = DateTime.parse(t.dueDate!);
+        return due.year == date.year &&
+            due.month == date.month &&
+            due.day == date.day;
+      }).toList();
 
   List<TaskModel> tasksForProject(String projectId) =>
       _tasks.where((t) => t.projectId == projectId).toList();
@@ -50,9 +54,17 @@ class TaskProvider extends ChangeNotifier {
     String? projectId,
   }) {
     return _tasks.where((t) {
-      if (status    != null && status.isNotEmpty    && t.status   != status)    return false;
-      if (priority  != null && priority.isNotEmpty  && t.priority != priority)  return false;
-      if (projectId != null && projectId.isNotEmpty && t.projectId != projectId) return false;
+      if (status != null && status.isNotEmpty && t.status != status) {
+        return false;
+      }
+      if (priority != null && priority.isNotEmpty && t.priority != priority) {
+        return false;
+      }
+      if (projectId != null &&
+          projectId.isNotEmpty &&
+          t.projectId != projectId) {
+        return false;
+      }
       if (query != null && query.isNotEmpty) {
         return t.title.toLowerCase().contains(query.toLowerCase());
       }
@@ -63,7 +75,7 @@ class TaskProvider extends ChangeNotifier {
   // ── CRUD ──────────────────────────────────────────────────────────────────
   Future<void> fetchTasks({String? projectId}) async {
     _loading = true;
-    _error   = null;
+    _error = null;
     notifyListeners();
     try {
       _tasks = await _service.getTasks(projectId: projectId);
@@ -79,18 +91,22 @@ class TaskProvider extends ChangeNotifier {
     required String title,
     required String status,
     required String priority,
+    String? description,
     String? dueDate,
     String? projectId,
+    String? milestoneId,
     String? category,
   }) async {
     try {
       final task = await _service.createTask(
-        title:     title,
-        status:    status,
-        priority:  priority,
-        dueDate:   dueDate,
+        title: title,
+        status: status,
+        priority: priority,
+        description: description,
+        dueDate: dueDate,
         projectId: projectId,
-        category:  category,
+        milestoneId: milestoneId,
+        category: category,
       );
       _tasks.insert(0, task);
       notifyListeners();

@@ -30,7 +30,8 @@ class CustomButton extends StatelessWidget {
           foregroundColor: btnColor,
           side: BorderSide(color: btnColor),
           minimumSize: const Size(double.infinity, 50),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
         child: _child(btnColor),
       );
@@ -43,7 +44,7 @@ class CustomButton extends StatelessWidget {
         foregroundColor: Colors.white,
         minimumSize: const Size(double.infinity, 50),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        disabledBackgroundColor: btnColor.withOpacity(0.6),
+        disabledBackgroundColor: btnColor.withValues(alpha: 0.6),
       ),
       child: _child(Colors.white),
     );
@@ -52,7 +53,8 @@ class CustomButton extends StatelessWidget {
   Widget _child(Color fgColor) {
     if (loading) {
       return SizedBox(
-        width: 22, height: 22,
+        width: 22,
+        height: 22,
         child: CircularProgressIndicator(strokeWidth: 2.5, color: fgColor),
       );
     }
@@ -62,10 +64,13 @@ class CustomButton extends StatelessWidget {
         children: [
           Icon(icon, size: 18),
           const SizedBox(width: 8),
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          Text(label,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         ],
       );
     }
-    return Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15));
+    return Text(label,
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15));
   }
 }

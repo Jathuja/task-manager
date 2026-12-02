@@ -7,24 +7,87 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:task_manager_mobile/main.dart';
+import 'package:provider/provider.dart';
+import 'package:task_manager_mobile/providers/auth_provider.dart';
+import 'package:task_manager_mobile/routes/app_routes.dart';
+import 'package:task_manager_mobile/screens/auth/forgot_password_screen.dart';
+import 'package:task_manager_mobile/screens/auth/login_screen.dart';
+import 'package:task_manager_mobile/screens/auth/register_screen.dart';
+import 'package:task_manager_mobile/screens/auth/reset_password_screen.dart';
+import 'package:task_manager_mobile/screens/auth/verify_email_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const TaskManagerApp());
+  testWidgets('login navigates to account registration', (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(),
+        child: MaterialApp(
+          home: const LoginScreen(),
+          routes: {AppRoutes.register: (_) => const RegisterScreen()},
+        ),
+      ),
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('Username'), findsOneWidget);
+    final signUp = find.text('Sign Up');
+    await tester.ensureVisible(signUp);
+    await tester.tap(signUp);
+    await tester.pumpAndSettle();
+    expect(find.text('Create Account'), findsWidgets);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('registration communicates the backend password policy',
+      (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(),
+        child: const MaterialApp(home: RegisterScreen()),
+      ),
+    );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('8-128 characters, with a letter and a number'),
+        findsOneWidget);
+  });
+
+  testWidgets('password recovery uses a non-enumerating confirmation',
+      (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(),
+        child: const MaterialApp(home: ForgotPasswordScreen()),
+      ),
+    );
+
+    expect(find.text('Reset your password'), findsOneWidget);
+    expect(
+      find.text('Enter the email address associated with your account.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('verification requires a valid link before confirmation',
+      (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(),
+        child: const MaterialApp(home: VerifyEmailScreen()),
+      ),
+    );
+
+    expect(find.text('Confirm your email address'), findsOneWidget);
+    expect(find.text('Confirm email'), findsNothing);
+  });
+
+  testWidgets('password reset requires a link token', (tester) async {
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => AuthProvider(),
+        child: const MaterialApp(home: ResetPasswordScreen()),
+      ),
+    );
+
+    expect(find.text('This reset link is incomplete. Request a new one.'),
+        findsOneWidget);
+    expect(find.text('Update password'), findsNothing);
   });
 }

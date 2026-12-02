@@ -15,19 +15,20 @@ class TasksScreen extends StatefulWidget {
   State<TasksScreen> createState() => _TasksScreenState();
 }
 
-class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStateMixin {
+class _TasksScreenState extends State<TasksScreen>
+    with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   final _searchCtrl = TextEditingController();
-  String _searchQuery  = '';
+  String _searchQuery = '';
   String _filterStatus = '';
-  String _filterType   = 'all'; // 'all', 'independent', 'project'
-  String _sortBy       = 'due_date';
+  String _filterType = 'all'; // 'all', 'independent', 'project'
+  String _sortBy = 'due_date';
 
   final _statuses = [
-    ('All',         ''),
-    ('To Do',       AppConstants.statusTodo),
+    ('All', ''),
+    ('To Do', AppConstants.statusTodo),
     ('In Progress', AppConstants.statusInProgress),
-    ('Done',        AppConstants.statusDone),
+    ('Done', AppConstants.statusDone),
   ];
 
   @override
@@ -53,14 +54,17 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
       if (_filterType == 'independent' && t.projectId != null) return false;
       if (_filterType == 'project' && t.projectId == null) return false;
       if (_searchQuery.isNotEmpty &&
-          !t.title.toLowerCase().contains(_searchQuery.toLowerCase())) return false;
+          !t.title.toLowerCase().contains(_searchQuery.toLowerCase())) {
+        return false;
+      }
       return true;
     }).toList();
 
     switch (_sortBy) {
       case 'priority':
         const order = {'high': 0, 'medium': 1, 'low': 2};
-        list.sort((a, b) => (order[a.priority] ?? 1).compareTo(order[b.priority] ?? 1));
+        list.sort((a, b) =>
+            (order[a.priority] ?? 1).compareTo(order[b.priority] ?? 1));
       case 'alpha':
         list.sort((a, b) => a.title.compareTo(b.title));
       case 'newest':
@@ -79,32 +83,41 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
   void _showSortSheet() {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
         final opts = [
-          ('Due Date',    'due_date'),
-          ('Priority',    'priority'),
-          ('Newest First','newest'),
-          ('A – Z',       'alpha'),
+          ('Due Date', 'due_date'),
+          ('Priority', 'priority'),
+          ('Newest First', 'newest'),
+          ('A – Z', 'alpha'),
         ];
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 8),
-                child: Text('Sort by', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-              ),
-              ...opts.map((o) => RadioListTile<String>(
-                title: Text(o.$1),
-                value: o.$2,
-                groupValue: _sortBy,
-                onChanged: (v) { setState(() => _sortBy = v!); Navigator.pop(context); },
-                activeColor: AppTheme.primaryColor,
-              )),
-            ],
+        return RadioGroup<String>(
+          groupValue: _sortBy,
+          onChanged: (value) {
+            if (value == null) return;
+            setState(() => _sortBy = value);
+            Navigator.pop(context);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(left: 4, bottom: 8),
+                  child: Text('Sort by',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                ),
+                ...opts.map((o) => RadioListTile<String>(
+                      title: Text(o.$1),
+                      value: o.$2,
+                      activeColor: AppTheme.primaryColor,
+                    )),
+              ],
+            ),
           ),
         );
       },
@@ -113,16 +126,21 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final tp    = context.watch<TaskProvider>();
-    final pp    = context.watch<ProjectProvider>();
+    final tp = context.watch<TaskProvider>();
+    final pp = context.watch<ProjectProvider>();
     final theme = Theme.of(context);
 
     // Tab-filtered source
     List<TaskModel> source;
     switch (_tabs.index) {
-      case 1: source = tp.todayTasks;   break;
-      case 2: source = tp.overdueTasks; break;
-      default: source = tp.tasks;
+      case 1:
+        source = tp.todayTasks;
+        break;
+      case 2:
+        source = tp.overdueTasks;
+        break;
+      default:
+        source = tp.tasks;
     }
     final displayed = _getFiltered(source);
 
@@ -145,9 +163,11 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
             Tab(text: 'Today (${tp.todayTasks.length})'),
             Tab(text: 'Overdue (${tp.overdueTasks.length})'),
           ],
-          labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          labelStyle:
+              const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           labelColor: AppTheme.primaryColor,
-          unselectedLabelColor: theme.colorScheme.onSurface.withOpacity(0.5),
+          unselectedLabelColor:
+              theme.colorScheme.onSurface.withValues(alpha: 0.5),
           indicatorColor: AppTheme.primaryColor,
           indicatorWeight: 3,
         ),
@@ -169,10 +189,14 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear_rounded, size: 18),
-                            onPressed: () { _searchCtrl.clear(); setState(() => _searchQuery = ''); },
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
                           )
                         : null,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
                   ),
                   onChanged: (v) => setState(() => _searchQuery = v),
                 ),
@@ -189,18 +213,24 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
                         child: FilterChip(
                           label: Text(s.$1),
                           selected: active,
-                          onSelected: (_) => setState(() =>
-                              _filterStatus = active ? '' : s.$2),
+                          onSelected: (_) => setState(
+                              () => _filterStatus = active ? '' : s.$2),
                           backgroundColor: theme.colorScheme.surface,
-                          selectedColor: AppTheme.primaryColor.withOpacity(0.12),
+                          selectedColor:
+                              AppTheme.primaryColor.withValues(alpha: 0.12),
                           checkmarkColor: AppTheme.primaryColor,
                           labelStyle: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: active ? AppTheme.primaryColor : theme.colorScheme.onSurface.withOpacity(0.6),
+                            color: active
+                                ? AppTheme.primaryColor
+                                : theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.6),
                           ),
                           side: BorderSide(
-                            color: active ? AppTheme.primaryColor.withOpacity(0.3) : Colors.transparent,
+                            color: active
+                                ? AppTheme.primaryColor.withValues(alpha: 0.3)
+                                : Colors.transparent,
                           ),
                         ),
                       );
@@ -232,13 +262,16 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
                 : displayed.isEmpty
                     ? EmptyState(
                         icon: Icons.task_alt_rounded,
-                        title: _searchQuery.isNotEmpty ? 'No results found' : 'No tasks yet',
+                        title: _searchQuery.isNotEmpty
+                            ? 'No results found'
+                            : 'No tasks yet',
                         subtitle: _searchQuery.isNotEmpty
                             ? 'Try a different search term'
                             : 'Create your first task to get started',
                         actionLabel: _searchQuery.isEmpty ? 'Add Task' : null,
                         onAction: _searchQuery.isEmpty
-                            ? () => Navigator.pushNamed(context, AppRoutes.createTask)
+                            ? () => Navigator.pushNamed(
+                                context, AppRoutes.createTask)
                             : null,
                       )
                     : RefreshIndicator(
@@ -248,11 +281,15 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
                           itemCount: displayed.length,
                           itemBuilder: (ctx, i) {
                             final t = displayed[i];
-                            final proj = t.projectId != null ? pp.findById(t.projectId!) : null;
+                            final proj = t.projectId != null
+                                ? pp.findById(t.projectId!)
+                                : null;
                             return TaskCard(
                               task: t,
                               projectName: proj?.name,
-                              onTap: () => Navigator.pushNamed(ctx, AppRoutes.taskDetail, arguments: t)
+                              onTap: () => Navigator.pushNamed(
+                                      ctx, AppRoutes.taskDetail,
+                                      arguments: t)
                                   .then((_) => tp.fetchTasks()),
                               onToggleDone: () => tp.toggleDone(t),
                               onDelete: () => tp.deleteTask(t),
@@ -264,6 +301,7 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
         ],
       ),
       floatingActionButton: FloatingActionButton(
+        heroTag: 'tasks_fab',
         onPressed: () => Navigator.pushNamed(context, AppRoutes.createTask)
             .then((_) => tp.fetchTasks()),
         child: const Icon(Icons.add_rounded),
@@ -280,15 +318,19 @@ class _TasksScreenState extends State<TasksScreen> with SingleTickerProviderStat
         selected: active,
         onSelected: (_) => setState(() => _filterType = value),
         backgroundColor: theme.colorScheme.surface,
-        selectedColor: AppTheme.primaryColor.withOpacity(0.12),
+        selectedColor: AppTheme.primaryColor.withValues(alpha: 0.12),
         checkmarkColor: AppTheme.primaryColor,
         labelStyle: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w600,
-          color: active ? AppTheme.primaryColor : theme.colorScheme.onSurface.withOpacity(0.6),
+          color: active
+              ? AppTheme.primaryColor
+              : theme.colorScheme.onSurface.withValues(alpha: 0.6),
         ),
         side: BorderSide(
-          color: active ? AppTheme.primaryColor.withOpacity(0.3) : Colors.transparent,
+          color: active
+              ? AppTheme.primaryColor.withValues(alpha: 0.3)
+              : Colors.transparent,
         ),
       ),
     );

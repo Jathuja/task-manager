@@ -8,27 +8,31 @@ class TaskService {
   Future<List<TaskModel>> getTasks({String? projectId}) async {
     final params = projectId != null ? {'project_id': projectId} : null;
     final data = await _api.get(AppConstants.tasksEndpoint, params: params);
-    return (data as List).map((e) => TaskModel.fromJson(e as Map<String, dynamic>)).toList();
+    return (data as List)
+        .map((e) => TaskModel.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<TaskModel> createTask({
     required String title,
     required String status,
     required String priority,
+    String? description,
     String? dueDate,
     String? projectId,
+    String? milestoneId,
     String? category,
   }) async {
-    final id = DateTime.now().millisecondsSinceEpoch;
     final body = {
-      'id':         id,
-      'title':      title,
-      'status':     status,
-      'priority':   priority,
-      'due_date':   dueDate,
+      'title': title,
+      'description': description,
+      'status': status,
+      'priority': priority,
+      'due_date': dueDate,
       'project_id': projectId,
-      'category':   category,
-      'order':      0,
+      'milestone_id': milestoneId,
+      'category': category,
+      'order': 0,
     };
     final data = await _api.post(AppConstants.tasksEndpoint, body);
     return TaskModel.fromJson(data as Map<String, dynamic>);

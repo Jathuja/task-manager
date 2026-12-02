@@ -1,27 +1,22 @@
-# PlanNex Backend-to-Client Integration Guide
+# PlanNex Client Integration & Security Guide
 
-This document details the backend API contracts preserved for React (`frontend/`) and Flutter (`mobile/`), new capabilities added, and **security-related changes that require future React and Flutter client updates**.
+This document records the backend API contracts and client security behavior for React (`frontend/`) and Flutter (`mobile/`).
 
-> Note: The React web frontend (`frontend/`) has now been fully integrated with these hardened API contracts on `feature/frontend-completion-and-integration`. The Flutter client (`mobile/`) remains untouched and still requires the mobile updates listed below.
+> Status: React integration is present in `main`. Flutter's core authentication, profile, task-description, API configuration, and appearance work is implemented on `feature/plannex-advanced-enhancements` and is not yet merged. Google provider credentials and production app-link domains remain external configuration. Workspaces, offline synchronization, push delivery, and several other advanced product features are still outstanding.
 
----
+## 1. Security Contracts
 
-## 1. Security-Breaking Changes Requiring Client Updates
-
-The following security fixes intentionally reject insecure legacy flows and **will require corresponding frontend/mobile updates** before those flows work end-to-end:
+The following security fixes reject insecure legacy flows. React integration is present in `main`; Flutter status for the current unmerged mobile milestone is recorded in each subsection.
 
 ### 1.1 Email Verification Required Before Login (New Accounts)
 - **Backend behavior:** `POST /register` creates accounts with `email_verified: false` and sends a verification email containing `{FRONTEND_URL}/verify-email?token=<token>`. `POST /login` returns `403 Forbidden` until email ownership is verified via `POST /auth/verify-email`. `GET /auth/verify-email?token=...` safely redirects to `{FRONTEND_URL}/verify-email?token=...` **without** consuming the single-use token so automated email link scanners/prefetchers cannot burn verification links.
 - *(Existing legacy users migrated with `legacy_unverified: true` can still log in without lockout while `email_verified` remains `false`.)*
-- **Required React changes:**
-  - Add `/verify-email` route handling `token` query param and requiring an interactive `POST /auth/verify-email` confirmation with `{ token }`.
-  - Update `Register.tsx` to instruct the user to check their email (instead of immediately expecting login to succeed) and add a "Resend verification email" UI calling `POST /auth/resend-verification` (`{ email }`).
-- **Required Flutter changes:**
-  - Update `AuthProvider.register()` (`mobile/lib/providers/auth_provider.dart`) so it does **not** immediately call `login(username, password)` after `register()`; instead navigate to a verification-pending screen with resend support (`POST /auth/resend-verification`).
+- **React status:** Verification routing, interactive confirmation, verification-pending registration, and resend support are implemented.
+- **Flutter status:** Implemented on the enhancement branch. Registration stops at a verification-pending screen; resend and explicit token confirmation use the backend endpoints.
 
 ### 1.2 Password Complexity Policy
 - **Backend behavior:** Registration, password reset, and password updates require 8–128 characters containing at least one letter and one digit (and not containing the username or email local-part).
-- **Required Flutter changes:** Update `RegisterScreen` hint/validator (`Minimum 6 characters` -> minimum 8 characters with at least one letter and one number).
+- **Flutter status:** Implemented on the enhancement branch with 8-128 character, letter/digit, and username/email-local-part checks; the backend remains authoritative.
 
 ### 1.3 Google OAuth Flow & Removal of Unauthenticated Config/Demo Endpoints
 - **Removed insecure endpoints:**
@@ -30,34 +25,26 @@ The following security fixes intentionally reject insecure legacy flows and **wi
 - **Updated web OAuth callback contract:**
   - `GET /auth/google/login` sets an `HttpOnly` `plannex_oauth_tx` transaction cookie (`path=/auth/google`) and binds `state` + handoff `code` to that browser session.
   - `GET /auth/google/callback` no longer exposes JWTs in redirect URLs (`?token=...`). It validates `plannex_oauth_tx` and redirects to `{FRONTEND_URL}/auth/callback?code=<single_use_handoff_code>` (or `{FRONTEND_URL}/login?error=...`).
-- **Required React changes:**
-  - Remove `GoogleConfigModal.tsx` and `/auth/google/configure` / `/auth/google/demo` calls in `Login.tsx` and `Register.tsx`.
-  - Update `AuthCallback.tsx` to read `code` from query params and `POST /auth/google/exchange` with `{ code }` (sending credentials/`withCredentials: true` and `X-Auth-Transport: cookie` so `plannex_oauth_tx` and `plannex_refresh_token` cookies apply cleanly and `refresh_token` stays out of JSON responses).
-- **Required Flutter changes:**
-  - Integrate `google_sign_in` on mobile and send the resulting Google ID token to `POST /auth/google/mobile` (`{ "id_token": "<google_id_token>" }`) with `GOOGLE_MOBILE_CLIENT_IDS` configured on the backend.
+- **React status:** The removed configure/demo calls and cookie-bound single-use handoff exchange are implemented.
+- **Flutter status:** The `google_sign_in` SDK, native ID-token login, and explicit account-link flow are implemented on the enhancement branch. Live sign-in awaits authorized Google client IDs, Android signing fingerprints, and iOS URL-scheme configuration.
 
 ### 1.4 Authenticated WebSockets (Ticket-Based Handshake)
 - **Backend behavior:** `WS /ws/notifications/{user_id}` rejects unauthenticated connections (`1008`), rejects `?token=<jwt>` in URL query strings (`1008`), validates `Origin` against `CORS_ALLOWED_ORIGINS` (`1008`), and rejects user impersonation (`1008`).
-- **Required React changes:**
-  - Update `NotificationContext.tsx` to first call `POST /api/v1/alerts/ws-ticket` (with `Authorization: Bearer <access_token>`) to obtain `{ ticket }`, then connect to `${WS_URL}/ws/notifications/${username}?ticket=${ticket}` (and reconnect on ticket refresh if closed).
-- **Required Flutter changes:**
-  - If adding WebSocket support in Flutter, either fetch a ticket via `POST /api/v1/alerts/ws-ticket` or pass `Authorization: Bearer <access_token>` header during WebSocket upgrade.
+- **React status:** Notification WebSockets obtain short-lived tickets and reconnect using authenticated sessions rather than URL access tokens.
+- **Flutter status:** Mobile WebSocket synchronization is not implemented. Any future client must use a short-lived ticket or an Authorization header; never put access tokens in query strings.
 
 ### 1.5 Password Reset & Email Verification Links
 - **Backend behavior:** `POST /forgot-password` emails `{FRONTEND_URL}/reset-password?token=<raw_token>` and `POST /reset-password` enforces single-use atomic consumption + revokes all sessions.
-- **Required React changes:**
-  - Add `/reset-password` route in `App.tsx` with a `ResetPassword` page submitting `{ token, new_password }` to `POST /reset-password`.
-- **Required Flutter changes:**
-  - Add Forgot Password & Reset Password screens / deep-link handling if password reset is exposed in mobile.
+- **React status:** Reset-password routing submits the single-use token and new password to the backend.
+- **Flutter status:** Forgot-password and token-bound reset screens are implemented on the enhancement branch. Android debug custom-scheme handling is present; production Android App Links and iOS Universal Links await the deployed domain's association files and entitlements.
 
 ### 1.6 Email Change & Profile Update Rules
 - **Backend behavior:**
   - `PUT /users/update`: changing `email` to a *different* address requires `old_password` (for password accounts) and sets `pending_email` until verified via `POST /auth/verify-email` (sending the unchanged current email remains accepted as a no-op for `SettingsPage.tsx`).
   - `PUT /users/update`: rejects arbitrary external `profile_picture_url` values (must be `null`, unchanged, or the user's own uploaded file) and rejects `username` changes (`400`).
   - `PUT /users/update`: changing password revokes all active sessions (client should re-login or refresh).
-- **Required React / Flutter changes:**
-  - Prompt for `old_password` when changing email, display `pending_email` verification notice from `UserResponse`, and handle `401` after password change by signing in again.
-  - Wire Flutter `ProfileScreen` `_showEditProfile` and `_showChangePassword` sheets (currently placeholders that don't submit to `AuthService.updateProfile`) and display `user.profilePictureUrl`.
+- **React status:** The web client implements these profile contracts.
+- **Flutter status:** Profile name/department/email updates, current-password confirmation, pending-email resend, password change/session clearing, and validated profile-picture upload/removal are implemented on the enhancement branch.
 
 ---
 
@@ -74,7 +61,7 @@ The following security fixes intentionally reject insecure legacy flows and **wi
 | `GET /auth/google/status`, `/login`, `/callback` | Preserved paths; callback binds `plannex_oauth_tx` cookie and issues `?code=` handoff code instead of `?token=`. |
 | `POST /auth/google/exchange`, `/mobile`, `/link` | **New.** Single-use web handoff exchange, native mobile Google ID-token login, and authenticated account linking. |
 | `GET /users/me`, `PUT /users/update`, `POST /users/profile-picture` | Preserved paths; `GET /uploads/{filename}` serves validated JPEG/PNG/WEBP avatars using `PUBLIC_BASE_URL`. |
-| `GET/POST /api/v1/tasks`, `GET/PUT/DELETE /api/v1/tasks/{task_id}` | Preserved paths; now supports both `int` and `str` `task_id`, preserves omitted fields (including `milestone_id` for Flutter!), returns `milestone_id` & stored `created_at`. |
+| `GET/POST /api/v1/tasks`, `GET/PUT/DELETE /api/v1/tasks/{task_id}` | Preserved paths; supports both `int` and `str` IDs, partial updates preserve omitted fields, and responses include description, milestone ID, and stored creation time. |
 | `PUT /api/v1/tasks/reorder` | **New.** Batch Kanban order + status update (`{ items: [{ id, order, status? }] }`). |
 | `GET /api/v1/tasks/progress/{project_id}` | Preserved shape `[{ _id, total, completed }]`; validates project ownership. |
 | `GET/POST /api/v1/projects`, `GET/PUT/DELETE /api/v1/projects/{project_id}` | Added single-project `GET`; atomic/recoverable deletion of tasks, milestones, and alerts; omitted-field preservation on `PUT`. |
@@ -86,11 +73,11 @@ The following security fixes intentionally reject insecure legacy flows and **wi
 
 ---
 
-## 3. Additional Future Client Improvements Recommended
+## 3. Remaining Client Work
 
-- **Task status alignment (Flutter):** Update `AppConstants.statusInProgress` in `mobile/lib/core/constants/app_constants.dart` and `TaskModel.isInProgress` from `'inprogress'` to `'in-progress'` so mobile and web share canonical status strings (the backend already normalizes `'inprogress'` -> `'in-progress'`).
 - **Task ordering (React):** Update `KanbanBoard.tsx` `onDragEnd` to compute column indices and call `PUT /api/v1/tasks/reorder` so drag-and-drop card ordering persists across reloads.
-- **Refresh-token interceptor (React & Flutter):** Store `refresh_token` securely (`FlutterSecureStorage` on mobile; `HttpOnly` cookie or memory/refresh flow on web) and automatically retry once via `POST /auth/refresh` when receiving `401`.
-- **Single-project detail & milestone support (React & Flutter):** `ProjectDetailsPage.tsx` can fetch `GET /api/v1/projects/${id}` directly; Flutter `TaskModel` can optionally include `milestone_id`.
+- **Flutter milestone UI:** The task model preserves `milestone_id`, but a mobile milestone-management workflow is not yet implemented.
+- **Refresh behavior:** Flutter securely persists rotated refresh tokens and single-flights authenticated `GET` retries. Mutations are intentionally not retried automatically when their outcome may be uncertain.
+- **Shared workspaces, collaboration, offline synchronization, mobile push, and biometric unlocking:** Not implemented in Flutter yet.
 - **Notification deletion (React):** Update `NotificationContext.tsx` `deleteNotif` to call `DELETE /api/v1/alerts/${id}` so dismissed notifications persist across refreshes.
-- **Configurable API Base URL (React & Flutter):** React reads `import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL` (`ws://` / `wss://` derived dynamically) and Flutter uses `--dart-define=API_BASE_URL=...`.
+- **API base URL:** Flutter supports `--dart-define=API_BASE_URL=...` and enforces HTTPS in release builds. React reads `import.meta.env.VITE_API_URL || import.meta.env.REACT_APP_API_URL`.
