@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../core/theme/app_theme.dart';
 import 'home/home_screen.dart';
 import 'tasks/tasks_screen.dart';
 import 'calendar/calendar_screen.dart';
@@ -15,13 +14,13 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
 
-  static const _screens = [
-    HomeScreen(),
-    TasksScreen(),
-    ProjectsScreen(),
-    CalendarScreen(),
-    ProfileScreen(),
-  ];
+  List<Widget> get _screens => [
+        const HomeScreen(),
+        const TasksScreen(),
+        const ProjectsScreen(),
+        const CalendarScreen(),
+        const ProfileScreen(),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +38,10 @@ class _MainShellState extends State<MainShell> {
           ),
           boxShadow: [
             if (!isDark)
-              BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, -4)),
+              BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.06),
+                  blurRadius: 12,
+                  offset: const Offset(0, -4)),
           ],
         ),
         child: SafeArea(
@@ -49,11 +51,26 @@ class _MainShellState extends State<MainShell> {
             backgroundColor: Colors.transparent,
             elevation: 0,
             items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.home_outlined), activeIcon: Icon(Icons.home_rounded),    label: 'Home'),
-              BottomNavigationBarItem(icon: Icon(Icons.task_outlined),  activeIcon: Icon(Icons.task_rounded),   label: 'Tasks'),
-              BottomNavigationBarItem(icon: Icon(Icons.folder_outlined), activeIcon: Icon(Icons.folder_rounded), label: 'Projects'),
-              BottomNavigationBarItem(icon: Icon(Icons.calendar_today_outlined), activeIcon: Icon(Icons.calendar_today_rounded), label: 'Calendar'),
-              BottomNavigationBarItem(icon: Icon(Icons.person_outline_rounded),  activeIcon: Icon(Icons.person_rounded),        label: 'Profile'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.home_outlined),
+                  activeIcon: Icon(Icons.home_rounded),
+                  label: 'Home'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.task_outlined),
+                  activeIcon: Icon(Icons.task_rounded),
+                  label: 'Tasks'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.folder_outlined),
+                  activeIcon: Icon(Icons.folder_rounded),
+                  label: 'Projects'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.calendar_today_outlined),
+                  activeIcon: Icon(Icons.calendar_today_rounded),
+                  label: 'Calendar'),
+              BottomNavigationBarItem(
+                  icon: Icon(Icons.person_outline_rounded),
+                  activeIcon: Icon(Icons.person_rounded),
+                  label: 'Profile'),
             ],
           ),
         ),

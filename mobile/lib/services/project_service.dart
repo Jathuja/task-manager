@@ -20,11 +20,11 @@ class ProjectService {
     required String status,
   }) async {
     final data = await _api.post(AppConstants.projectsEndpoint, {
-      'name':        name,
-      'category':    category,
+      'name': name,
+      'category': category,
       'description': description,
-      'priority':    priority,
-      'status':      status,
+      'priority': priority,
+      'status': status,
     });
     return ProjectModel.fromJson(data as Map<String, dynamic>);
   }

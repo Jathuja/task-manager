@@ -5,16 +5,16 @@ class AppDateUtils {
     if (dateStr == null || dateStr.isEmpty) return '';
     try {
       final date = DateTime.parse(dateStr);
-      final now  = DateTime.now();
-      final today    = DateTime(now.year, now.month, now.day);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
       final tomorrow = today.add(const Duration(days: 1));
-      final target   = DateTime(date.year, date.month, date.day);
+      final target = DateTime(date.year, date.month, date.day);
 
-      if (target == today)    return 'Today';
+      if (target == today) return 'Today';
       if (target == tomorrow) return 'Tomorrow';
 
       final diff = target.difference(today).inDays;
-      if (diff < 0)  return '${diff.abs()}d overdue';
+      if (diff < 0) return '${diff.abs()}d overdue';
       if (diff <= 7) return 'In $diff days';
       return DateFormat('MMM d').format(date);
     } catch (_) {
@@ -50,11 +50,11 @@ class AppDateUtils {
   static bool isToday(String? dateStr) {
     if (dateStr == null) return false;
     try {
-      final due   = DateTime.parse(dateStr);
+      final due = DateTime.parse(dateStr);
       final today = DateTime.now();
       return due.year == today.year &&
-             due.month == today.month &&
-             due.day == today.day;
+          due.month == today.month &&
+          due.day == today.day;
     } catch (_) {
       return false;
     }
@@ -67,5 +67,6 @@ class AppDateUtils {
     return 'Good Evening';
   }
 
-  static String todayLabel() => DateFormat('EEEE, MMMM d').format(DateTime.now());
+  static String todayLabel() =>
+      DateFormat('EEEE, MMMM d').format(DateTime.now());
 }

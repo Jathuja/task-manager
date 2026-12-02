@@ -12,18 +12,18 @@ class CreateProjectScreen extends StatefulWidget {
 }
 
 class _CreateProjectScreenState extends State<CreateProjectScreen> {
-  final _formKey  = GlobalKey<FormState>();
+  final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
 
-  String  _category = 'Personal';
-  String  _priority = 'Medium';
-  String  _status   = 'Planning';
-  bool    _saving   = false;
+  String _category = 'Personal';
+  String _priority = 'Medium';
+  String _status = 'Planning';
+  bool _saving = false;
   String? _error;
 
   ProjectModel? _editing;
-  bool          _isEdit = false;
+  bool _isEdit = false;
 
   @override
   void didChangeDependencies() {
@@ -31,13 +31,13 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     if (!_isEdit) {
       final arg = ModalRoute.of(context)?.settings.arguments;
       if (arg is ProjectModel) {
-        _editing   = arg;
-        _isEdit    = true;
+        _editing = arg;
+        _isEdit = true;
         _nameCtrl.text = arg.name;
         _descCtrl.text = arg.description ?? '';
-        _category  = arg.category;
-        _priority  = arg.priority;
-        _status    = arg.status;
+        _category = arg.category;
+        _priority = arg.priority;
+        _status = arg.status;
       }
     }
   }
@@ -52,7 +52,10 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    setState(() { _saving = true; _error = null; });
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
 
     final pp = context.read<ProjectProvider>();
     bool ok;
@@ -60,7 +63,8 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     if (_isEdit && _editing != null) {
       ok = await pp.updateProject(_editing!.copyWith(
         name: _nameCtrl.text.trim(),
-        description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+        description:
+            _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
         category: _category,
         priority: _priority,
         status: _status,
@@ -69,7 +73,8 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
       ok = await pp.createProject(
         name: _nameCtrl.text.trim(),
         category: _category,
-        description: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+        description:
+            _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
         priority: _priority,
         status: _status,
       );
@@ -94,8 +99,14 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
     final theme = Theme.of(context);
 
     final categories = ['Personal', 'Academic', 'Startup', 'Client', 'General'];
-    final priorities  = ['Low', 'Medium', 'High'];
-    final statuses    = ['Planning', 'In Progress', 'On Hold', 'Completed', 'Cancelled'];
+    final priorities = ['Low', 'Medium', 'High'];
+    final statuses = [
+      'Planning',
+      'In Progress',
+      'On Hold',
+      'Completed',
+      'Cancelled'
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -117,31 +128,34 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                   margin: const EdgeInsets.only(bottom: 16),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppTheme.errorColor.withOpacity(0.08),
+                    color: AppTheme.errorColor.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(_error!, style: TextStyle(color: AppTheme.errorColor)),
+                  child: Text(_error!,
+                      style: TextStyle(color: AppTheme.errorColor)),
                 ),
-
               _label('Project Name *', theme),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _nameCtrl,
-                decoration: const InputDecoration(hintText: 'E.g. Website Redesign'),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Name is required' : null,
+                decoration:
+                    const InputDecoration(hintText: 'E.g. Website Redesign'),
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Name is required' : null,
               ),
               const SizedBox(height: 20),
-
               _label('Category', theme),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
-                value: _category,
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.label_outline_rounded, size: 18)),
-                items: categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
+                initialValue: _category,
+                decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.label_outline_rounded, size: 18)),
+                items: categories
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
                 onChanged: (v) => setState(() => _category = v!),
               ),
               const SizedBox(height: 20),
-
               Row(
                 children: [
                   Expanded(
@@ -151,8 +165,11 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                         _label('Priority', theme),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
-                          value: _priority,
-                          items: priorities.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
+                          initialValue: _priority,
+                          items: priorities
+                              .map((p) =>
+                                  DropdownMenuItem(value: p, child: Text(p)))
+                              .toList(),
                           onChanged: (v) => setState(() => _priority = v!),
                         ),
                       ],
@@ -166,8 +183,11 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                         _label('Status', theme),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<String>(
-                          value: _status,
-                          items: statuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                          initialValue: _status,
+                          items: statuses
+                              .map((s) =>
+                                  DropdownMenuItem(value: s, child: Text(s)))
+                              .toList(),
                           onChanged: (v) => setState(() => _status = v!),
                         ),
                       ],
@@ -176,24 +196,27 @@ class _CreateProjectScreenState extends State<CreateProjectScreen> {
                 ],
               ),
               const SizedBox(height: 20),
-
               _label('Description (Optional)', theme),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _descCtrl,
                 maxLines: 3,
-                decoration: const InputDecoration(hintText: 'Brief description of the project...'),
+                decoration: const InputDecoration(
+                    hintText: 'Brief description of the project...'),
               ),
               const SizedBox(height: 36),
-
               CustomButton(
                 label: _isEdit ? 'Save Changes' : 'Create Project',
                 onPressed: _submit,
                 loading: _saving,
-                icon: _isEdit ? Icons.save_rounded : Icons.folder_special_rounded,
+                icon:
+                    _isEdit ? Icons.save_rounded : Icons.folder_special_rounded,
               ),
               const SizedBox(height: 12),
-              CustomButton(label: 'Cancel', onPressed: () => Navigator.pop(context), outlined: true),
+              CustomButton(
+                  label: 'Cancel',
+                  onPressed: () => Navigator.pop(context),
+                  outlined: true),
             ],
           ),
         ),

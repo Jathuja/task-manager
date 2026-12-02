@@ -32,20 +32,24 @@ class TaskCard extends StatelessWidget {
       confirmDismiss: (_) async {
         if (onDelete == null) return false;
         return await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('Delete Task'),
-            content: Text('Delete "${task.title}"?'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                style: TextButton.styleFrom(foregroundColor: AppTheme.errorColor),
-                child: const Text('Delete'),
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('Delete Task'),
+                content: Text('Delete "${task.title}"?'),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    style: TextButton.styleFrom(
+                        foregroundColor: AppTheme.errorColor),
+                    child: const Text('Delete'),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ) ?? false;
+            ) ??
+            false;
       },
       onDismissed: (_) => onDelete?.call(),
       background: Container(
@@ -53,10 +57,11 @@ class TaskCard extends StatelessWidget {
         padding: const EdgeInsets.only(right: 20),
         margin: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
-          color: AppTheme.errorColor.withOpacity(0.1),
+          color: AppTheme.errorColor.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: const Icon(Icons.delete_outline_rounded, color: AppTheme.errorColor, size: 26),
+        child: const Icon(Icons.delete_outline_rounded,
+            color: AppTheme.errorColor, size: 26),
       ),
       child: GestureDetector(
         onTap: onTap,
@@ -67,9 +72,18 @@ class TaskCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border(
               left: BorderSide(color: pColor, width: 4),
-              top:    BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB)),
-              right:  BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB)),
-              bottom: BorderSide(color: isDark ? const Color(0xFF334155) : const Color(0xFFE5E7EB)),
+              top: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE5E7EB)),
+              right: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE5E7EB)),
+              bottom: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF334155)
+                      : const Color(0xFFE5E7EB)),
             ),
           ),
           child: Padding(
@@ -82,12 +96,17 @@ class TaskCard extends StatelessWidget {
                   onTap: onToggleDone,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
-                    width: 22, height: 22,
+                    width: 22,
+                    height: 22,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: task.isDone ? AppTheme.successColor : Colors.transparent,
+                      color: task.isDone
+                          ? AppTheme.successColor
+                          : Colors.transparent,
                       border: Border.all(
-                        color: task.isDone ? AppTheme.successColor : const Color(0xFFD1D5DB),
+                        color: task.isDone
+                            ? AppTheme.successColor
+                            : const Color(0xFFD1D5DB),
                         width: 2,
                       ),
                     ),
@@ -105,8 +124,12 @@ class TaskCard extends StatelessWidget {
                       Text(
                         task.title,
                         style: theme.textTheme.titleMedium?.copyWith(
-                          decoration: task.isDone ? TextDecoration.lineThrough : null,
-                          color: task.isDone ? theme.colorScheme.onSurface.withOpacity(0.4) : null,
+                          decoration:
+                              task.isDone ? TextDecoration.lineThrough : null,
+                          color: task.isDone
+                              ? theme.colorScheme.onSurface
+                                  .withValues(alpha: 0.4)
+                              : null,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -118,20 +141,26 @@ class TaskCard extends StatelessWidget {
                         runSpacing: 4,
                         children: [
                           // Priority badge
-                          _Badge(label: task.priority.toUpperCase(), color: pColor),
+                          _Badge(
+                              label: task.priority.toUpperCase(),
+                              color: pColor),
                           // Due date
                           if (task.dueDate != null)
                             _Badge(
                               icon: Icons.calendar_today_rounded,
                               label: AppDateUtils.formatDueDate(task.dueDate),
-                              color: isOver ? AppTheme.errorColor : theme.colorScheme.onSurface.withOpacity(0.4),
+                              color: isOver
+                                  ? AppTheme.errorColor
+                                  : theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.4),
                             ),
                           // Project
                           if (projectName != null)
                             _Badge(
                               icon: Icons.folder_rounded,
                               label: projectName!,
-                              color: AppTheme.primaryColor.withOpacity(0.7),
+                              color:
+                                  AppTheme.primaryColor.withValues(alpha: 0.7),
                             ),
                         ],
                       ),
@@ -141,7 +170,8 @@ class TaskCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 // Status dot
                 Container(
-                  width: 8, height: 8,
+                  width: 8,
+                  height: 8,
                   margin: const EdgeInsets.only(top: 6),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -168,7 +198,7 @@ class _Badge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.10),
+        color: color.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -178,7 +208,9 @@ class _Badge extends StatelessWidget {
             Icon(icon, size: 11, color: color),
             const SizedBox(width: 3),
           ],
-          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );

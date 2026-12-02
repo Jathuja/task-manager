@@ -26,20 +26,26 @@ class EmptyState extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 80, height: 80,
+              width: 80,
+              height: 80,
               decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withOpacity(0.08),
+                color: theme.colorScheme.primary.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 38, color: theme.colorScheme.primary.withOpacity(0.6)),
+              child: Icon(icon,
+                  size: 38,
+                  color: theme.colorScheme.primary.withValues(alpha: 0.6)),
             ),
             const SizedBox(height: 20),
-            Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+            Text(title,
+                style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
             if (subtitle != null) ...[
               const SizedBox(height: 8),
-              Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurface.withOpacity(0.5),
-              ), textAlign: TextAlign.center),
+              Text(subtitle!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                  ),
+                  textAlign: TextAlign.center),
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 28),
@@ -48,8 +54,10 @@ class EmptyState extends StatelessWidget {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(actionLabel!),
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ],
