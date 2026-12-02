@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 
 from pymongo import MongoClient
@@ -27,7 +28,8 @@ BUILD_DIR = FRONTEND_DIR / "build"
 API_PORT = 8010
 WEB_PORT = 3010
 SMTP_PORT = 11025
-E2E_DB_NAME = "plannex_e2e_test"
+E2E_MONGODB_URL = os.getenv("E2E_MONGODB_URL", "mongodb://127.0.0.1:27017")
+E2E_DB_NAME = os.getenv("E2E_DB_NAME", f"plannex_e2e_test_{uuid.uuid4().hex[:12]}")
 
 
 def start_smtp_capture(capture_file: Path):
@@ -143,7 +145,10 @@ def wait_http_ready(url: str, timeout: float = 25.0) -> None:
 
 
 def main() -> int:
-    mongo = MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=3000)
+    mongo = MongoClient(E2E_MONGODB_URL, serverSelectionTimeoutMS=3000)
+    if not mongo.admin.command("hello").get("setName"):
+        mongo.close()
+        raise RuntimeError("Full-stack E2E requires a MongoDB replica set for transaction tests.")
     mongo.drop_database(E2E_DB_NAME)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -169,7 +174,7 @@ def main() -> int:
         backend_env = {
             **os.environ,
             "APP_ENV": "testing",
-            "DATABASE_URL": "mongodb://127.0.0.1:27017",
+            "DATABASE_URL": E2E_MONGODB_URL,
             "DATABASE_NAME": E2E_DB_NAME,
             "JWT_SECRET_KEY": "e2e-test-secret-key-at-least-32-chars-long-1234",
             "PUBLIC_BASE_URL": f"http://127.0.0.1:{API_PORT}",
